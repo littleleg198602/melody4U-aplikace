@@ -242,3 +242,14 @@ test("Dnešní svátek po deváté nabízí dnešní čas, budoucí svátky dev�
     "09:00",
   );
 });
+
+test('Oznámení používá správné schéma nové testovací instalace', () => {
+  const app = require('../app.json').expo;
+  const before = process.env.M4U_PREVIEW;
+  process.env.M4U_PREVIEW = '1';
+  const config = require('../app.config.js')({config:app});
+  if(before===undefined)delete process.env.M4U_PREVIEW;else process.env.M4U_PREVIEW=before;
+  const suffix = config.android.package.split('.').at(-1);
+  const kotlin = fs.readFileSync(path.join(__dirname,'../plugins/calendar/CalendarPackage.kt'),'utf8');
+  assert.ok(kotlin.includes('endsWith(".'+suffix+'") -> "'+config.scheme+'"'));
+});

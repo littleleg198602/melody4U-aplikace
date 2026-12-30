@@ -119,7 +119,11 @@ private object Scheduler {
         val id=r.getString("id")
         val m=r.getInt("m")
         val d=r.getInt("d")
-        val scheme=if(c.packageName.endsWith(".preview")) "melody4utest" else "melody4u"
+        val scheme=when {
+            c.packageName.endsWith(".preview12") -> "melody4u12test"
+            c.packageName.endsWith(".preview") -> "melody4utest"
+            else -> "melody4u"
+        }
         val uri=Uri.parse("$scheme:///calendar?on=$y-$m-$d&id=$id")
         val open=c.packageManager.getLaunchIntentForPackage(c.packageName) ?: return
         open.action=Intent.ACTION_VIEW

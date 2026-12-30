@@ -1,6 +1,6 @@
 # Melody4U 1.2.0 — redesign podle prototypu
 
-Nová Android testovací aplikace vychází z funkční verze 1.1.0 a z prezentace Melody4U_Prototyp.pptx. Obrazovky jsou skutečné React Native komponenty, nikoli obrázky s hotspoty. Produkční API, Stripe, web a native plánovač připomínek nejsou přepisovány.
+Nová Android testovací aplikace vychází z funkční verze 1.1.0 a z prezentace Melody4U_Prototyp.pptx. Obrazovky jsou skutečné React Native komponenty, nikoli obrázky s hotspoty. Produkční API, Stripe a web nejsou měněny. Nativní plánovač je zachován; nové schéma je doplněno pro otevření připomínek ze samostatné testovací instalace.
 
 - Domů: skutečný dnešní svátek nebo vlastní událost, nadcházející připomínky, ukázky, dolní navigace.
 - Kalendář: jmeniny, svátky, vlastní události, editace data/času, opakování a Android upozornění.

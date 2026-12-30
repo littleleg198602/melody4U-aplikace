@@ -84,7 +84,7 @@ export async function readDraft(): Promise<Draft | undefined> {
 export async function saveDraft(item: Draft) {
   if (!draftPath || !FS.documentDirectory) throw Error("storage");
   const old = await readDraft();
-  const dst = FS.documentDirectory + "m4u-draft-" + Date.now() + ".audio";
+  const dst = FS.documentDirectory + "m4u-draft-" + Date.now() + "-" + Math.random().toString(36).slice(2) + ".audio";
   await FS.copyAsync({ from: item.voice.voiceUri, to: dst });
   try {
     await FS.writeAsStringAsync(

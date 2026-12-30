@@ -8,7 +8,7 @@ permissions:
   contents: write
 concurrency:
   group: preview-1.2
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   build:
     if: github.ref == 'refs/heads/release/1.2.0'
