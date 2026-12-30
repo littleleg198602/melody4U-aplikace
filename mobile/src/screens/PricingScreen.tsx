@@ -12,7 +12,7 @@ export default function PricingScreen() {
   return (
     <ScreenContainer>
       <Text style={styles.title}>Ceník</Text>
-      <Text style={styles.subtitle}>Stejná cenová logika jako na webu: Free je aktivní, placené tarify se dopojují.</Text>
+      <Text style={styles.subtitle}>Přání teď vytvoříš zdarma. Platební kartu nepotřebuješ.</Text>
 
       {plans.map((plan) => (
         <View key={plan.id} style={styles.card}>
@@ -21,9 +21,9 @@ export default function PricingScreen() {
           <Text style={styles.planDesc}>{plan.description}</Text>
 
           {plan.status === 'active' ? (
-            <PrimaryButton title="Pokračovat na Create" onPress={() => router.push('/create')} />
+            <PrimaryButton title="Vytvořit přání zdarma" onPress={() => router.push('/create')} />
           ) : (
-            <Text style={styles.preparing}>Tarif je připravovaný a zatím není možné dokončit nákup.</Text>
+            <Text style={styles.preparing}>Připravujeme</Text>
           )}
         </View>
       ))}

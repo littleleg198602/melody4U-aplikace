@@ -9,7 +9,11 @@ export type LibraryTrack = {
 export type ShareState = {
   ok: boolean;
   locked?: boolean;
-  remaining?: number;
+  remaining?: number | null;
+  expires_at?: string;
+  ticketUrl?: string;
+  directUrl?: string;
+  media_ready?: boolean;
   previewUrl?: string;
   mediaUrl?: string;
   created_at?: string;

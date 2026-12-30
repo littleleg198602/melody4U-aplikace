@@ -3,7 +3,7 @@
     "name": "Melody4U",
     "slug": "melody4u-mobile-2026",
     "scheme": "melody4u",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "platforms": [
       "ios",
@@ -14,16 +14,28 @@
     ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.melody4u.mobile"
+      "bundleIdentifier": "com.melody4u.mobile",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Mikrofon slouží k nahrání tvého hlasového přání."
+      }
     },
     "android": {
-      "package": "com.melody4u.mobile"
+      "package": "com.melody4u.mobile",
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
+      "versionCode": 3
     },
     "plugins": [
-      "expo-router"
+      "expo-router",
+      "./plugins/calendar"
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "icon": "./icon.png",
+    "backgroundColor": "#11041f"
   }
 }

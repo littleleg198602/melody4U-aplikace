@@ -3,6 +3,9 @@
     "preview": {
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "M4U_PREVIEW": "1"
       }
     }
   }

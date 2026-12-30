@@ -12,20 +12,21 @@ export default function PrimaryButton({ title, onPress, disabled, mode = 'primar
   const primary = mode === 'primary';
   return (
     <Pressable
+      accessibilityRole="button"
       onPress={onPress}
       disabled={disabled}
       style={[styles.base, primary ? styles.primary : styles.ghost, disabled && styles.disabled]}
     >
-      <Text style={styles.label}>{title}</Text>
+      <Text style={[styles.label, primary && { color: colors.bg }]}>{title}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   base: {
-    borderRadius: 12,
+    borderRadius: 24,
     borderWidth: 1,
-    paddingVertical: 12,
+    paddingVertical: 15,
     paddingHorizontal: 14,
     alignItems: 'center',
   },

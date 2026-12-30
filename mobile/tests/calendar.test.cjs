@@ -1,0 +1,202 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require('typescript');
+const React = require('react');
+const { act, create } = require('react-test-renderer');
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+process.env.TZ = 'Europe/Prague';
+function harness() {
+  const data = { raw: '[]', enabled: true, route: null, params: { on: '2032-12-24' }, alert: null };
+  const cached = {
+    'react-native': {
+      ActivityIndicator: 'busy',
+      Alert: {
+        alert: (_title, _caption, buttons) => {
+          data.alert = buttons;
+        },
+      },
+      AppState: { addEventListener: () => ({ remove() {} }) },
+      Platform: { OS: 'android', Version: 35 },
+      PermissionsAndroid: { PERMISSIONS: { POST_NOTIFICATIONS: 'push' }, request: async () => {} },
+      Keyboard: { dismiss() {} },
+      NativeModules: {
+        Occasions: {
+          list: async () => data.raw,
+          enabled: async () => data.enabled,
+          write: async (s) => {
+            data.raw = s;
+          },
+          pickTime: async () => '15:25',
+        },
+      },
+      Modal: 'modal',
+      Pressable: 'press',
+      ScrollView: 'scroll',
+      Text: 'text',
+      TextInput: 'input',
+      View: 'view',
+      StyleSheet: { create: (x) => x },
+    },
+    'expo-linear-gradient': { LinearGradient: 'gradient' },
+    'expo-router': {
+      useLocalSearchParams: () => data.params,
+      useRouter: () => ({ push: (s) => (data.route = s) }),
+    },
+    'react-native-safe-area-context': { SafeAreaView: 'safe' },
+  };
+  function local(id) {
+    if (cached[id]) return cached[id];
+    if (!id.startsWith('@/')) return require(id);
+    const base = path.join(__dirname, '../src', id.slice(2));
+    const fileName = base + (fs.existsSync(base + '.ts') ? '.ts' : '.tsx');
+    const js = ts.transpileModule(fs.readFileSync(fileName, 'utf8'), {
+      fileName,
+      compilerOptions: {
+        jsx: ts.JsxEmit.ReactJSX,
+        target: ts.ScriptTarget.ES2022,
+        module: ts.ModuleKind.CommonJS,
+      },
+    }).outputText;
+    const exports = {};
+    new Function('exports', 'require', js)(exports, local);
+    return (cached[id] = exports);
+  }
+  let tree;
+  const show = () =>
+    act(async () => {
+      tree = create(React.createElement(local('@/screens/CalendarScreen').default));
+    });
+  const close = () => act(async () => tree.unmount());
+  const click = (label, i = 0) =>
+    act(async () => {
+      const options = tree.root
+        .findAllByType('press')
+        .filter(
+          (p) =>
+            p.props.accessibilityLabel === label ||
+            p.findAllByType('text').some((t) => t.children.join('') === label),
+        );
+      const target = options[i];
+      assert.ok(target, 'missing ' + label);
+      assert.ok(!target.props.disabled, 'disabled ' + label);
+      await target.props.onPress();
+    });
+  const input = (str) =>
+    act(async () => tree.root.findAllByType('input').at(-1).props.onChangeText(str));
+  const has = (str) =>
+    tree.root.findAllByType('text').some((t) => t.children.join('').includes(str));
+  return { data, local, show, close, click, input, has };
+}
+const cal = harness().local('@/services/calendar');
+test('Jméno nebo svátek pro všech 366 dní, přesné délky měsíců', () => {
+  assert.deepEqual(
+    cal.days.map((m) => m.length),
+    [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31],
+  );
+  for (let m = 1; m <= 12; m++)
+    for (let d = 1; d <= cal.days[m - 1].length; d++) assert.ok(cal.title({ y: 2028, m, d }));
+  assert.deepEqual(cal.names({ m: 12, d: 24 }), ['Adam', 'Eva']);
+  assert.equal(cal.holiday(2026, 4, 3), 'Velký pátek');
+  assert.equal(cal.holiday(2027, 3, 29), 'Velikonoční pondělí');
+  assert.equal(cal.holiday(2028, 4, 17), 'Velikonoční pondělí');
+});
+test('Vyhledávání bez diakritiky, duplicitní Petr a 29. únor', () => {
+  const t = { y: 2026, m: 12, d: 16 };
+  assert.equal(cal.search('JIRI', t)[0].name, 'Jiří');
+  assert.deepEqual(
+    cal
+      .search('Petr', t)
+      .filter((x) => x.name === 'Petr')
+      .map((x) => x.m),
+    [2, 6],
+  );
+  assert.equal(cal.search('horymir', t)[0].y, 2028);
+  assert.deepEqual(cal.search('jan', t)[0], { y: 2027, m: 6, d: 24, name: 'Jan' });
+});
+test('Minulé časy, přelom roku, přestupný rok a letní čas', () => {
+  const r = { y: 2027, m: 1, d: 1, lead: 3, time: '09:00', annual: false };
+  const now = new Date(2026, 11, 16);
+  assert.equal(cal.next(r, now).date.getTime(), new Date(2026, 11, 29, 9).getTime());
+  assert.equal(cal.next(r, new Date(2026, 11, 29, 9)), undefined);
+  assert.equal(cal.next({ ...r, annual: true }, new Date(2026, 11, 30)).y, 2028);
+  assert.equal(
+    cal.next({ ...r, y: 2028, m: 2, d: 29, annual: true }, new Date(2028, 2, 1)).y,
+    2032,
+  );
+  assert.equal(cal.next({ ...r, m: 3, d: 29, lead: 1 }, now).date.getHours(), 9);
+});
+test('Otevření z oznámení, vytvoření, změna času, obnovení, smazání i přechod na přání', async () => {
+  const { data, show, close, has, click, input } = harness();
+  await show();
+  try {
+    assert.ok(has('Štědrý den'));
+    await click('Připomenout', 1);
+    await input('Eva z práce');
+    await click('Den předem');
+    await click('Uložit připomínku');
+    const first = JSON.parse(data.raw)[0];
+    assert.equal(first.label, 'Eva z práce');
+    assert.equal(first.lead, 1);
+    assert.equal(first.annual, true);
+    await click('Upravit ›');
+    await click('09:00  ›');
+    await click('Jen jednou');
+    await click('Uložit připomínku');
+    const saved = JSON.parse(data.raw);
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].time, '15:25');
+    assert.equal(saved[0].annual, false);
+    await close();
+    await show();
+    assert.ok(has('Eva z práce'));
+    await click('Upravit ›');
+    await click('Smazat připomínku');
+    await act(async () => data.alert[1].onPress());
+    assert.equal(data.raw, '[]');
+    await click('Vytvořit přání');
+    assert.equal(data.route, '/create');
+  } finally {
+    await close();
+  }
+});
+test('Zamítnutí oprávnění, opakování, zákaz duplikátu, další osoba a vlastní událost', async () => {
+  const { data, show, close, has, click, input } = harness();
+  data.enabled = false;
+  await show();
+  try {
+    await click('Připomenout');
+    await click('Uložit připomínku');
+    assert.ok(has('zatím neuložila'));
+    assert.equal(data.raw, '[]');
+    data.enabled = true;
+    await click('Uložit připomínku');
+    assert.equal(JSON.parse(data.raw).length, 1);
+    await click('Připomenout');
+    await click('Uložit připomínku');
+    assert.ok(has('už máš uloženou'));
+    await input('Adam K.');
+    await click('Uložit připomínku');
+    await click('+ Vlastní událost');
+    await click('Vlastní');
+    await input('Koupit dárek');
+    await click('Uložit připomínku');
+    const saved = JSON.parse(data.raw);
+    assert.equal(saved.length, 3);
+    assert.equal(saved[2].annual, false);
+    assert.equal(saved[2].label, 'Koupit dárek');
+    await input('jiri');
+    await click('Jiří');
+    assert.ok(has('24. 4.'));
+  } finally {
+    await close();
+  }
+});
+test('Dnešní svátek po deváté nabízí dnešní čas, budoucí svátky devátou', () => {
+  const day = { y: 2026, m: 12, d: 16 };
+  assert.equal(cal.initialTime(day, new Date(2026, 11, 16, 19, 55)), '20:05');
+  assert.equal(cal.initialTime(day, new Date(2026, 11, 16, 23, 54)), '23:59');
+  assert.equal(cal.initialTime(day, new Date(2026, 11, 16, 7, 30)), '09:00');
+  assert.equal(cal.initialTime({ ...day, d: 17 }, new Date(2026, 11, 16, 19, 10)), '09:00');
+});
