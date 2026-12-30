@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef } from "react";
 import {
   Alert,
   AppState,
@@ -14,12 +14,12 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
-import ScreenContainer from '@/components/ScreenContainer';
-import PrimaryButton from '@/components/PrimaryButton';
-import { colors as c } from '@/theme/colors';
+} from "react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import EventCard from "@/components/EventCard";
+import ScreenContainer from "@/components/ScreenContainer";
+import PrimaryButton from "@/components/PrimaryButton";
+import { colors as c } from "@/theme/colors";
 import {
   initialTime,
   alarm,
@@ -36,7 +36,7 @@ import {
   next,
   occurs,
   caption,
-} from '@/services/calendar';
+} from "@/services/calendar";
 
 const local:
   | undefined
@@ -46,9 +46,10 @@ const local:
       write(data: string): Promise<boolean>;
       pickTime(h: number, m: number): Promise<string | null>;
     } = NativeModules.Occasions;
-const makeId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
+const makeId = () =>
+  Date.now().toString(36) + Math.random().toString(36).slice(2);
 const leads = [0, 1, 3, 7];
-const leadLabels = ['V den akce', 'Den předem', '3 dny předem', 'Týden předem'];
+const leadLabels = ["V den akce", "Den předem", "3 dny předem", "Týden předem"];
 function Chip({
   label,
   active = false,
@@ -76,7 +77,9 @@ function Settings() {
       onPress={() => void Linking.openSettings()}
       style={s.notice}
     >
-      <Text style={s.link}>Oznámení jsou vypnutá. Otevřít nastavení telefonu ›</Text>
+      <Text style={s.link}>
+        Oznámení jsou vypnutá. Otevřít nastavení telefonu ›
+      </Text>
     </Pressable>
   );
 }
@@ -94,17 +97,19 @@ function Editor({
   enabled: boolean;
 }) {
   const [r, set] = useState(initial);
+  const [dateText, setDateText] = useState(fmt(initial));
+  const [dateError, setDateError] = useState(false);
   const [busy, working] = useState(false);
   const [blocked, block] = useState(false);
-  const [error, warn] = useState('');
+  const [error, warn] = useState("");
   const occurrence = next(r, new Date());
   const movable =
-    r.kind === 'Vlastní' &&
+    r.kind === "Vlastní" &&
     /^Vel(ikonoční|ký pátek)/.test(initial.label) &&
     initial.label === holiday(r.y, r.m, r.d);
   const change = (x: Partial<Reminder>) => {
     set({ ...r, ...x });
-    warn('');
+    warn("");
   };
   async function save(remove = false) {
     if (!local || busy) return;
@@ -112,16 +117,20 @@ function Editor({
     try {
       const when = next(r, new Date());
       if (!remove) {
-        if (!when || !r.label.trim()) {
-          warn('Doplň název a zvol budoucí čas.');
+        if (dateError || !when || !r.label.trim()) {
+          warn("Doplň název a zvol budoucí čas.");
           return;
         }
         if (!(await local.enabled())) {
-          if (Platform.OS === 'android' && Number(Platform.Version) >= 33)
-            await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+          if (Platform.OS === "android" && Number(Platform.Version) >= 33)
+            await PermissionsAndroid.request(
+              PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+            );
           if (!(await local.enabled())) {
             block(true);
-            warn('Připomínka se zatím neuložila. Povol oznámení a zkus to znovu.');
+            warn(
+              "Připomínka se zatím neuložila. Povol oznámení a zkus to znovu.",
+            );
             return;
           }
         }
@@ -129,9 +138,9 @@ function Editor({
       await update({ ...r, label: r.label.trim(), y: when?.y ?? r.y }, remove);
     } catch (e) {
       warn(
-        e instanceof Error && e.message === 'duplicate'
-          ? 'Tuhle připomínku už máš uloženou.'
-          : 'Uložení se nezdařilo. Zkus to znovu.',
+        e instanceof Error && e.message === "duplicate"
+          ? "Tuhle připomínku už máš uloženou."
+          : "Uložení se nezdařilo. Zkus to znovu.",
       );
     } finally {
       working(false);
@@ -139,12 +148,12 @@ function Editor({
   }
   async function pick() {
     if (!local) return;
-    const [h, m] = r.time.split(':').map(Number);
+    const [h, m] = r.time.split(":").map(Number);
     try {
       const t = await local.pickTime(h, m);
       if (t) change({ time: t });
     } catch {
-      warn('Čas se nepodařilo nastavit.');
+      warn("Čas se nepodařilo nastavit.");
     }
   }
   return (
@@ -169,14 +178,16 @@ function Editor({
             }}
           />
         </View>
-        <Text style={s.head}>{existing ? 'Upravit připomínku' : 'Nová připomínka'}</Text>
+        <Text style={s.head}>
+          {existing ? "Upravit připomínku" : "Nová připomínka"}
+        </Text>
         <View style={s.wrap}>
-          {['Svátek', 'Narozeniny', 'Výročí', 'Vlastní'].map((kind) => (
+          {["Svátek", "Narozeniny", "Výročí", "Vlastní"].map((kind) => (
             <Chip
               key={kind}
               label={kind}
               active={kind === r.kind}
-              press={() => change({ kind, annual: kind !== 'Vlastní' })}
+              press={() => change({ kind, annual: kind !== "Vlastní" })}
             />
           ))}
         </View>
@@ -184,11 +195,39 @@ function Editor({
           accessibilityLabel="Jméno nebo název"
           style={s.input}
           placeholderTextColor={c.textMuted}
-          placeholder={r.kind === 'Vlastní' ? 'Co si chceš připomenout?' : 'Jméno nebo název'}
+          placeholder={
+            r.kind === "Vlastní"
+              ? "Co si chceš připomenout?"
+              : "Jméno nebo název"
+          }
           value={r.label}
           onChangeText={(label) => change({ label })}
           maxLength={70}
         />
+        <Text style={s.bold}>Datum (den. měsíc. rok)</Text>
+        <TextInput
+          accessibilityLabel="Datum"
+          style={s.input}
+          value={dateText}
+          onChangeText={(value) => {
+            setDateText(value);
+            const match = /^\s*(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\s*$/.exec(
+              value,
+            );
+            const day = match
+              ? {
+                  d: Number(match[1]),
+                  m: Number(match[2]),
+                  y: Number(match[3]),
+                }
+              : undefined;
+            setDateError(!day || !valid(day));
+            if (day && valid(day)) change(day);
+          }}
+        />
+        {dateError && (
+          <Text style={s.bad}>Zadej platné datum, např. 12. 1. 2027.</Text>
+        )}
         <Text style={s.bold}>Kdy tě upozornit?</Text>
         <View style={s.wrap}>
           {leads.map((lead, i) => (
@@ -202,13 +241,13 @@ function Editor({
         </View>
         <View style={s.row}>
           <Text style={s.bold}>Čas upozornění</Text>
-          <Chip label={r.time + '  ›'} press={pick} />
+          <Chip label={r.time + "  ›"} press={pick} />
         </View>
         <View style={s.wrap}>
           {(movable ? [false] : [true, false]).map((annual) => (
             <Chip
               key={String(annual)}
-              label={annual ? 'Každý rok' : 'Jen jednou'}
+              label={annual ? "Každý rok" : "Jen jednou"}
               active={annual === r.annual}
               press={() => change({ annual })}
             />
@@ -216,7 +255,8 @@ function Editor({
         </View>
         {movable && (
           <Text style={s.muted}>
-            Velikonoce mají každý rok jiné datum. Toto upozornění platí jen pro zvolený termín.
+            Velikonoce mají každý rok jiné datum. Toto upozornění platí jen pro
+            zvolený termín.
           </Text>
         )}
         {r.d === 29 && r.m === 2 && r.annual && (
@@ -225,18 +265,18 @@ function Editor({
         <View style={s.notice}>
           <Text style={s.muted}>
             {occurrence
-              ? 'Nejbližší upozornění ' +
+              ? "Nejbližší upozornění " +
                 fmt(dateOf(occurrence.date)) +
-                ' kolem ' +
+                " kolem " +
                 occurrence.date.toTimeString().slice(0, 5)
-              : 'Tento čas už uplynul. Vyber pozdější čas nebo roční opakování.'}
+              : "Tento čas už uplynul. Vyber pozdější čas nebo roční opakování."}
           </Text>
         </View>
         {!!error && <Text style={s.bad}>{error}</Text>}
         {blocked && !enabled && <Settings />}
         <PrimaryButton
-          title={busy ? 'Ukládám…' : 'Uložit připomínku'}
-          disabled={busy || !occurrence || !r.label.trim()}
+          title={busy ? "Ukládám…" : "Uložit připomínku"}
+          disabled={busy || dateError || !occurrence || !r.label.trim()}
           onPress={() => void save()}
         />
         {existing && (
@@ -245,9 +285,13 @@ function Editor({
             accessibilityRole="button"
             style={s.chip}
             onPress={() =>
-              Alert.alert('Smazat připomínku?', caption(r), [
-                { text: 'Zrušit', style: 'cancel' },
-                { text: 'Smazat', style: 'destructive', onPress: () => void save(true) },
+              Alert.alert("Smazat připomínku?", caption(r), [
+                { text: "Zrušit", style: "cancel" },
+                {
+                  text: "Smazat",
+                  style: "destructive",
+                  onPress: () => void save(true),
+                },
               ])
             }
           >
@@ -260,24 +304,31 @@ function Editor({
 }
 export default function CalendarScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ on?: string; id?: string }>();
+  const params = useLocalSearchParams<{
+    on?: string;
+    id?: string;
+    add?: string;
+  }>();
   const [now, setNow] = useState(() => new Date());
   const today = dateOf(now);
   const [v, select] = useState(today);
-  const [q, query] = useState('');
+  const [q, query] = useState("");
   const [all, setAll] = useState<Reminder[]>([]);
   const [draft, edit] = useState<Reminder>();
   const [enabled, enable] = useState(false);
   const [ready, loaded] = useState(false);
   const [failure, fail] = useState(false);
-  const [message, tell] = useState('');
+  const [message, tell] = useState("");
   const generation = useRef(0);
   useEffect(() => {
-    if (typeof params.on === 'string' && /^\d{4}-\d{1,2}-\d{1,2}$/.test(params.on)) {
-      const [y, m, d] = params.on.split('-').map(Number);
+    if (
+      typeof params.on === "string" &&
+      /^\d{4}-\d{1,2}-\d{1,2}$/.test(params.on)
+    ) {
+      const [y, m, d] = params.on.split("-").map(Number);
       if (valid({ y, m, d })) {
         select({ y, m, d });
-        query('');
+        query("");
       }
     }
   }, [params.on, params.id]);
@@ -302,8 +353,8 @@ export default function CalendarScreen() {
       }
     };
     void load();
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
         setNow(new Date());
         void load();
       }
@@ -325,19 +376,45 @@ export default function CalendarScreen() {
   const matches = search(q, today);
   const sorted = all
     .map((r) => ({ r, n: next(r, now) }))
-    .sort((a, b) => (a.n?.date.getTime() ?? Infinity) - (b.n?.date.getTime() ?? Infinity));
+    .sort(
+      (a, b) =>
+        (a.n?.date.getTime() ?? Infinity) - (b.n?.date.getTime() ?? Infinity),
+    );
   function go(value: Day) {
     Keyboard.dismiss();
     select({ y: value.y, m: value.m, d: value.d });
-    query('');
-    tell('');
+    query("");
+    tell("");
   }
   function shift(diff: number) {
     const value = dateOf(new Date(y, m - 1 + diff, 1));
-    if (valid(value)) go({ ...value, d: Math.min(d, new Date(value.y, value.m, 0).getDate()) });
+    if (valid(value))
+      go({ ...value, d: Math.min(d, new Date(value.y, value.m, 0).getDate()) });
   }
-  function add(label: string, kind = 'Svátek', annual = true) {
-    edit({ ...v, id: makeId(), kind, label, time: initialTime(v, new Date()), annual, lead: 0 });
+  useEffect(() => {
+    if (ready && params.add === "1") {
+      edit({
+        ...dateOf(new Date()),
+        id: makeId(),
+        kind: "Narozeniny",
+        label: "",
+        time: initialTime(dateOf(new Date()), new Date()),
+        annual: true,
+        lead: 0,
+      });
+      router.setParams({ add: undefined });
+    }
+  }, [ready, params.add]);
+  function add(label: string, kind = "Svátek", annual = true) {
+    edit({
+      ...v,
+      id: makeId(),
+      kind,
+      label,
+      time: initialTime(v, new Date()),
+      annual,
+      lead: 0,
+    });
   }
   async function update(r: Reminder, remove: boolean) {
     if (!local) throw Error();
@@ -355,7 +432,7 @@ export default function CalendarScreen() {
           (occurs(a, r) || occurs(r, a)),
       )
     )
-      throw Error('duplicate');
+      throw Error("duplicate");
     const items = remove ? rest : [...rest, r];
     generation.current++;
     await local.write(JSON.stringify(items));
@@ -369,18 +446,27 @@ export default function CalendarScreen() {
     }
     tell(
       remove
-        ? 'Připomínka smazána.'
-        : 'Uloženo · ' +
+        ? "Připomínka smazána."
+        : "Uloženo · " +
             caption(r) +
-            ' · ' +
+            " · " +
             fmt(dateOf(alarm(r, r.y))) +
-            ' kolem ' +
+            " kolem " +
             alarm(r, r.y).toTimeString().slice(0, 5),
     );
   }
-  const create = () => router.push('/create');
+  const create = () =>
+    router.push({
+      pathname: "/create",
+      params: { recipient: selected[0]?.label || names(v)[0] || "" },
+    });
   const row = (r: Reminder, detail: string) => (
-    <Pressable accessibilityRole="button" key={r.id} style={s.entry} onPress={() => edit(r)}>
+    <Pressable
+      accessibilityRole="button"
+      key={r.id}
+      style={s.entry}
+      onPress={() => edit(r)}
+    >
       <View style={{ flex: 1, gap: 4 }}>
         <Text style={s.bold}>{caption(r)}</Text>
         <Text style={s.muted}>{detail}</Text>
@@ -389,7 +475,13 @@ export default function CalendarScreen() {
     </Pressable>
   );
   return (
-    <ScreenContainer>
+    <ScreenContainer tab="calendar">
+      <View style={s.row}>
+        <Text style={{ color: c.text, fontSize: 30, fontWeight: "900" }}>
+          Kalendář
+        </Text>
+        <Chip label="Dnes" press={() => go(dateOf(new Date()))} />
+      </View>
       <TextInput
         accessibilityLabel="Hledat jméno"
         style={s.input}
@@ -406,8 +498,10 @@ export default function CalendarScreen() {
       {q.trim().length > 0 ? (
         <View style={{ gap: 10 }}>
           <View style={s.row}>
-            <Text style={s.bold}>{matches.length ? 'Vyber svátek' : 'Jméno jsem nenašel'}</Text>
-            <Chip label="Zavřít" press={() => query('')} />
+            <Text style={s.bold}>
+              {matches.length ? "Vyber svátek" : "Jméno jsem nenašel"}
+            </Text>
+            <Chip label="Zavřít" press={() => query("")} />
           </View>
           {matches.map((x) => (
             <Pressable
@@ -423,81 +517,94 @@ export default function CalendarScreen() {
         </View>
       ) : (
         <>
-          <View style={s.row}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Předchozí měsíc"
-              style={s.arrow}
-              onPress={() => shift(-1)}
-            >
-              <Text style={s.head}>‹</Text>
-            </Pressable>
-            <Text style={s.month}>
-              {months[m - 1]} {y}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Další měsíc"
-              style={s.arrow}
-              onPress={() => shift(1)}
-            >
-              <Text style={s.head}>›</Text>
-            </Pressable>
-            <Chip label="Dnes" press={() => go(dateOf(new Date()))} />
-          </View>
-          <View style={{ gap: 3 }}>
-            <View style={{ flexDirection: 'row' }}>
-              {['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'].map((x, i) => (
-                <Text key={x} style={[s.week, i > 4 && { color: '#ffadd6' }]}>
-                  {x}
-                </Text>
-              ))}
+          <View style={s.calendarPanel}>
+            <View style={s.row}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Předchozí měsíc"
+                style={s.arrow}
+                onPress={() => shift(-1)}
+              >
+                <Text style={s.head}>‹</Text>
+              </Pressable>
+              <Text style={s.month}>
+                {months[m - 1]} {y}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Další měsíc"
+                style={s.arrow}
+                onPress={() => shift(1)}
+              >
+                <Text style={s.head}>›</Text>
+              </Pressable>
             </View>
-            {Array.from({ length: Math.ceil((start + end) / 7) }, (_, w) => (
-              <View key={w} style={{ flexDirection: 'row' }}>
-                {Array.from({ length: 7 }, (_, i) => {
-                  const num = w * 7 + i - start + 1;
-                  if (num < 1 || num > end) return <View key={i} style={{ flex: 1 }} />;
-                  const value = { y, m, d: num };
-                  const chosen = num === d;
-                  const marked = all.some((r) => occurs(r, value));
-                  const special = holiday(y, m, num);
-                  return (
-                    <Pressable
-                      key={i}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: chosen }}
-                      accessibilityLabel={
-                        fmt(value) + ' ' + title(value) + (marked ? ', připomínka' : '')
-                      }
-                      onPress={() => go(value)}
-                      style={[s.cell, fmt(value) === fmt(today) && s.today, chosen && s.active]}
-                    >
-                      <Text
+            <View style={{ gap: 3 }}>
+              <View style={{ flexDirection: "row" }}>
+                {["Po", "Út", "St", "Čt", "Pá", "So", "Ne"].map((x, i) => (
+                  <Text key={x} style={[s.week, i > 4 && { color: "#ffadd6" }]}>
+                    {x}
+                  </Text>
+                ))}
+              </View>
+              {Array.from({ length: Math.ceil((start + end) / 7) }, (_, w) => (
+                <View key={w} style={{ flexDirection: "row" }}>
+                  {Array.from({ length: 7 }, (_, i) => {
+                    const num = w * 7 + i - start + 1;
+                    if (num < 1 || num > end)
+                      return <View key={i} style={{ flex: 1 }} />;
+                    const value = { y, m, d: num };
+                    const chosen = num === d;
+                    const marked = all.some((r) => occurs(r, value));
+                    const special = holiday(y, m, num);
+                    return (
+                      <Pressable
+                        key={i}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: chosen }}
+                        accessibilityLabel={
+                          fmt(value) +
+                          " " +
+                          title(value) +
+                          (marked ? ", připomínka" : "")
+                        }
+                        onPress={() => go(value)}
                         style={[
-                          s.number,
-                          (!!special || i > 4) && { color: '#ffadd6' },
-                          chosen && s.dark,
+                          s.cell,
+                          fmt(value) === fmt(today) && s.today,
+                          chosen && s.active,
                         ]}
                       >
-                        {num}
-                      </Text>
-                      <Text
-                        adjustsFontSizeToFit
-                        minimumFontScale={0.82}
-                        numberOfLines={1}
-                        style={[s.name, chosen && s.dark]}
-                      >
-                        {names(value).length > 1
-                          ? names(value)[0] + ' +'
-                          : names(value)[0] || special}
-                      </Text>
-                      {marked && <View style={[s.dot, chosen && { backgroundColor: c.bg }]} />}
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ))}
+                        <Text
+                          style={[
+                            s.number,
+                            (!!special || i > 4) && { color: "#ffadd6" },
+                            chosen && s.dark,
+                          ]}
+                        >
+                          {num}
+                        </Text>
+                        <Text
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.82}
+                          numberOfLines={1}
+                          style={[s.name, chosen && s.dark]}
+                        >
+                          {names(value).length > 1
+                            ? names(value)[0] + " +"
+                            : names(value)[0] || special}
+                        </Text>
+                        {marked && (
+                          <View
+                            style={[s.dot, chosen && { backgroundColor: c.bg }]}
+                          />
+                        )}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ))}
+            </View>
           </View>
           {!!message && (
             <Text accessibilityLiveRegion="polite" style={{ color: c.success }}>
@@ -505,17 +612,25 @@ export default function CalendarScreen() {
             </Text>
           )}
           {failure && (
-            <Text style={s.bad}>Připomínky se nepodařilo načíst. Otevři kalendář znovu.</Text>
+            <Text style={s.bad}>
+              Připomínky se nepodařilo načíst. Otevři kalendář znovu.
+            </Text>
           )}
           {!local && (
-            <Text style={s.muted}>Upozornění jsou dostupná v testovací aplikaci pro Android.</Text>
+            <Text style={s.muted}>
+              Upozornění jsou dostupná v testovací aplikaci pro Android.
+            </Text>
           )}
           {ready && all.length > 0 && !enabled && <Settings />}
-          <LinearGradient colors={['#3c1959', '#201134']} style={s.panel}>
-            <Text style={s.eye}>
-              {fmt(v) === fmt(today) ? 'DNES   ·   ' : ''}
-              {fmt(v)}
-            </Text>
+          <EventCard
+            tag={fmt(v) === fmt(today) ? "Dnes" : fmt(v)}
+            title={selected[0]?.label || title(v) || "Vybraný den"}
+            subtitle={
+              selected[0]?.kind || (names(v).length ? "Svátek" : "Událost")
+            }
+            birthday={selected[0]?.kind === "Narozeniny"}
+            onCreate={create}
+          >
             {!!fest && <Text style={s.bold}>{fest}</Text>}
             {names(v).length > 0 && <Text style={s.muted}>Svátek slaví</Text>}
             {names(v).map((name) => (
@@ -524,31 +639,34 @@ export default function CalendarScreen() {
                 {ready && <Chip label="Připomenout" press={() => add(name)} />}
               </View>
             ))}
-            {ready && fest !== '' && (
+            {ready && fest !== "" && (
               <Chip
                 label="Připomenout tento den"
-                press={() => add(fest, 'Vlastní', !fest.startsWith('Vel'))}
+                press={() => add(fest, "Vlastní", !fest.startsWith("Vel"))}
               />
             )}
             {selected.map((r) =>
               row(
                 r,
-                leadLabels[leads.indexOf(r.lead)] + ' · ' + r.time + (r.annual ? ' · ročně' : ''),
+                leadLabels[leads.indexOf(r.lead)] +
+                  " · " +
+                  r.time +
+                  (r.annual ? " · ročně" : ""),
               ),
             )}
             {ready && (
               <PrimaryButton
-                title="+ Vlastní událost"
+                title="+ Přidat připomínku"
                 mode="ghost"
-                onPress={() => add('', 'Narozeniny')}
+                onPress={() => add("", "Narozeniny")}
               />
             )}
-            <PrimaryButton title="Vytvořit přání" onPress={create} />
-          </LinearGradient>
+          </EventCard>
           <Text style={s.month}>Moje připomínky</Text>
           {!all.length && (
             <Text style={s.muted}>
-              Vyber den a klepni na Připomenout. Uložené události najdeš podle zelené tečky.
+              Vyber den a klepni na Připomenout. Uložené události najdeš podle
+              zelené tečky.
             </Text>
           )}
           {sorted.map(({ r, n }) =>
@@ -556,15 +674,16 @@ export default function CalendarScreen() {
               r,
               fmt({ ...r, y: n?.y ?? r.y }) +
                 (n
-                  ? '   ·   Upozornění ' +
+                  ? "   ·   Upozornění " +
                     fmt(dateOf(n.date)) +
-                    ' v ' +
+                    " v " +
                     n.date.toTimeString().slice(0, 5)
-                  : '   ·   Proběhlo'),
+                  : "   ·   Proběhlo"),
             ),
           )}
           <Text style={s.muted}>
-            Připomínky zůstávají v telefonu. Android může oznámení doručit o něco později.
+            Připomínky zůstávají v telefonu. Android může oznámení doručit o
+            něco později.
           </Text>
         </>
       )}
@@ -581,30 +700,43 @@ export default function CalendarScreen() {
   );
 }
 const s = StyleSheet.create({
+  calendarPanel: {
+    padding: 10,
+    gap: 10,
+    backgroundColor: c.panel,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: 20,
+  },
   editor: {
     padding: 20,
     paddingTop: 36,
     paddingBottom: 56,
     gap: 16,
-    width: '100%',
+    width: "100%",
     maxWidth: 580,
-    alignSelf: 'center',
+    alignSelf: "center",
   },
   row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: 6,
-    flexWrap: 'wrap',
+    flexWrap: "wrap",
   },
-  wrap: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-  head: { color: c.text, fontSize: 23, fontWeight: '800', flexShrink: 1 },
-  month: { color: c.text, fontSize: 19, fontWeight: '700' },
-  bold: { color: c.text, fontSize: 16, fontWeight: '700', flexShrink: 1 },
-  eye: { color: '#ffadd6', fontWeight: '800', letterSpacing: 1.5, fontSize: 13 },
-  link: { color: '#ebc3ff', fontWeight: '700', fontSize: 14 },
+  wrap: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
+  head: { color: c.text, fontSize: 23, fontWeight: "800", flexShrink: 1 },
+  month: { color: c.text, fontSize: 19, fontWeight: "700" },
+  bold: { color: c.text, fontSize: 16, fontWeight: "700", flexShrink: 1 },
+  eye: {
+    color: "#ffadd6",
+    fontWeight: "800",
+    letterSpacing: 1.5,
+    fontSize: 13,
+  },
+  link: { color: "#ebc3ff", fontWeight: "700", fontSize: 14 },
   muted: { color: c.textMuted, lineHeight: 20, fontSize: 14 },
-  bad: { color: '#ff9db7' },
+  bad: { color: "#ff9db7" },
   input: {
     borderWidth: 1,
     borderColor: c.border,
@@ -619,45 +751,56 @@ const s = StyleSheet.create({
     width: 42,
     height: 44,
     backgroundColor: c.panelAlt,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     borderRadius: 15,
   },
   week: {
     flex: 1,
-    textAlign: 'center',
+    textAlign: "center",
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
     color: c.textMuted,
     paddingBottom: 5,
   },
   cell: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     minHeight: 51,
     borderRadius: 12,
     paddingBottom: 7,
     borderWidth: 1,
-    borderColor: 'transparent',
+    borderColor: "transparent",
   },
-  number: { fontSize: 16, color: c.text, fontWeight: '700' },
-  name: { fontSize: 10.5, color: c.textMuted, width: '100%', textAlign: 'center' },
+  number: { fontSize: 16, color: c.text, fontWeight: "700" },
+  name: {
+    fontSize: 10.5,
+    color: c.textMuted,
+    width: "100%",
+    textAlign: "center",
+  },
   dot: {
     width: 5,
     height: 5,
     borderRadius: 3,
     backgroundColor: c.success,
-    position: 'absolute',
+    position: "absolute",
     bottom: 3,
   },
   today: { borderColor: c.accent },
-  panel: { borderRadius: 22, borderWidth: 1, borderColor: '#613975', padding: 16, gap: 10 },
-  entry: {
-    flexDirection: 'row',
+  panel: {
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: "#613975",
+    padding: 16,
     gap: 10,
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  },
+  entry: {
+    flexDirection: "row",
+    gap: 10,
+    alignItems: "center",
+    justifyContent: "space-between",
     backgroundColor: c.panel,
     borderRadius: 15,
     padding: 14,
@@ -665,14 +808,14 @@ const s = StyleSheet.create({
   notice: { backgroundColor: c.panelAlt, borderRadius: 14, padding: 14 },
   chip: {
     borderRadius: 22,
-    borderColor: '#744e95',
+    borderColor: "#744e95",
     borderWidth: 1,
     minHeight: 44,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     paddingHorizontal: 13,
     paddingVertical: 8,
   },
-  active: { backgroundColor: '#e4aeff', borderColor: '#e4aeff' },
+  active: { backgroundColor: c.accent, borderColor: c.accent },
   dark: { color: c.bg },
 });

@@ -1,9 +1,20 @@
-import * as DocumentPicker from 'expo-document-picker';
-import { Audio } from 'expo-av';
-import * as Clipboard from 'expo-clipboard';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import * as DocumentPicker from "expo-document-picker";
+import { useLocalSearchParams } from "expo-router";
+import {
+  readPersonal,
+  toggleFavorite,
+  rememberGreeting,
+  readDraft,
+  saveDraft,
+  clearDraft,
+} from "@/services/personal";
+import { Audio } from "expo-av";
+import * as Clipboard from "expo-clipboard";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
+  Linking,
   AppState,
   Pressable,
   Share,
@@ -11,28 +22,46 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native';
-import PrimaryButton from '@/components/PrimaryButton';
-import ScreenContainer from '@/components/ScreenContainer';
-import { fetchLibraryWithCache, getCachedLibrary, submitRenderRequest } from '@/services/api';
-import { toAbsoluteApiUrl } from '@/services/config';
-import { usePlayer } from '@/services/usePlayer';
-import { colors } from '@/theme/colors';
-import type { CreateFlowStep, RenderRequestPayload } from '@/types/create';
-import type { LibraryTrack } from '@/types/api';
+} from "react-native";
+import QRCode from "@/components/QRCode";
+import PrimaryButton from "@/components/PrimaryButton";
+import ScreenContainer from "@/components/ScreenContainer";
+import {
+  fetchLibraryWithCache,
+  getCachedLibrary,
+  submitRenderRequest,
+} from "@/services/api";
+import { toAbsoluteApiUrl } from "@/services/config";
+import { usePlayer } from "@/services/usePlayer";
+import { colors } from "@/theme/colors";
+import type { CreateFlowStep, RenderRequestPayload } from "@/types/create";
+import type { LibraryTrack } from "@/types/api";
 
-const steps = { voice: 'Hlas', music: 'Hudba', finish: 'Kontrola' };
-type Voice = Omit<RenderRequestPayload, 'selectedTrack'>;
+const steps = { voice: "Hlas", music: "Hudba", finish: "Náhled" };
+type Voice = Omit<RenderRequestPayload, "selectedTrack">;
 const seconds = (ms: number) => Math.floor(ms / 1000);
 const fold = (s: string) =>
   s
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
 
 export default function CreateScreen() {
-  const [step, setStep] = useState<CreateFlowStep>('voice');
-  const [note, setNote] = useState('');
+  const params = useLocalSearchParams<{
+    recipient?: string;
+    music?: string;
+    draft?: string;
+  }>();
+  const [recipient, setRecipient] = useState(
+    typeof params.recipient === "string" ? params.recipient : "",
+  );
+  const [qr, setQR] = useState(false);
+  const [step, setStep] = useState<CreateFlowStep>(
+    params.music === "1" ? "music" : "voice",
+  );
+  const [favorites, setFavorites] = useState<LibraryTrack[]>([]);
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [note, setNote] = useState("");
   const [voice, setVoice] = useState<Voice>();
   const [recording, setRecording] = useState(false);
   const rec = useRef<Audio.Recording | null>(null);
@@ -40,21 +69,35 @@ export default function CreateScreen() {
   const guard = useRef(false);
   const [time, setTime] = useState(0);
   const [tracks, setTracks] = useState<LibraryTrack[]>([]);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState("");
   const [count, setCount] = useState(8);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<LibraryTrack>();
-  const [busy, setBusy] = useState('');
-  const [link, setLink] = useState('');
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
+  const [busy, setBusy] = useState("");
+  const [link, setLink] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
   const audio = usePlayer();
 
   useEffect(() => {
     mounted.current = true;
+    if (params.draft === "1")
+      void readDraft().then((d) => {
+        if (d && mounted.current) {
+          setVoice(d.voice);
+          setNote(d.note);
+          setRecipient(d.recipient);
+          setSelected(d.track);
+          setStep(d.track ? "finish" : "voice");
+        } else if (mounted.current) setError("Koncept již není dostupný.");
+      });
     void loadLibrary();
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'background' && rec.current && !guard.current) void stopRecording();
+    void readPersonal().then((x) => {
+      if (mounted.current) setFavorites(x.favorites);
+    });
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "background" && rec.current && !guard.current)
+        void stopRecording();
     });
     return () => {
       mounted.current = false;
@@ -77,7 +120,7 @@ export default function CreateScreen() {
       const { fresh } = await fetchLibraryWithCache();
       if (mounted.current) {
         setTracks(fresh);
-        setSelected((old) => fresh.find((t) => t.key === old?.key));
+        setSelected((old) => fresh.find((t) => t.key === old?.key) || old);
       }
     } catch {
       /* An empty list shows a retry button in the music step. */
@@ -86,59 +129,74 @@ export default function CreateScreen() {
     }
   }
   const filtered = useMemo(
-    () => tracks.filter((t) => fold((t.title || '') + ' ' + t.key).includes(fold(query.trim()))),
-    [tracks, query],
+    () =>
+      tracks.filter(
+        (t) =>
+          (!onlyFavorites || favorites.some((f) => f.key === t.key)) &&
+          fold((t.title || "") + " " + t.key).includes(fold(query.trim())),
+      ),
+    [tracks, query, onlyFavorites, favorites],
   );
 
   function go(next: CreateFlowStep) {
     void audio.stop();
-    setError('');
-    setMessage('');
+    setError("");
+    setMessage("");
     setStep(next);
   }
   async function run(label: string, fn: () => Promise<void>, failure: string) {
     if (guard.current) return;
     guard.current = true;
     setBusy(label);
-    setMessage('');
-    setError('');
+    setMessage("");
+    setError("");
     try {
       await fn();
     } catch (err) {
       setError(
-        err instanceof Error && err.message === 'music_too_short'
-          ? 'Hudba je kratší než vzkaz. Vrať se na hudbu a vyber delší skladbu, aby nechyběl konec přání.'
+        err instanceof Error && err.message === "music_too_short"
+          ? "Hudba je kratší než vzkaz. Vrať se na hudbu a vyber delší skladbu, aby nechyběl konec přání."
           : failure,
       );
     } finally {
       guard.current = false;
-      setBusy('');
+      setBusy("");
     }
   }
   async function resetAudio() {
-    await Audio.setAudioModeAsync({ allowsRecordingIOS: false, playsInSilentModeIOS: true }).catch(
-      () => {},
-    );
+    await Audio.setAudioModeAsync({
+      allowsRecordingIOS: false,
+      playsInSilentModeIOS: true,
+    }).catch(() => {});
   }
   function startRecording() {
     return run(
-      'Připravuji mikrofon…',
+      "Připravuji mikrofon…",
       async () => {
         await audio.stop();
         const permission = await Audio.requestPermissionsAsync();
         if (!mounted.current) return;
         if (!permission.granted) {
-          setError('Povol mikrofon v nastavení telefonu nebo vyber zvukový soubor.');
+          setError(
+            "Povol mikrofon v nastavení telefonu nebo vyber zvukový soubor.",
+          );
           return;
         }
         const item = new Audio.Recording();
         try {
-          await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
-          await item.prepareToRecordAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
+          await Audio.setAudioModeAsync({
+            allowsRecordingIOS: true,
+            playsInSilentModeIOS: true,
+          });
+          await item.prepareToRecordAsync(
+            Audio.RecordingOptionsPresets.HIGH_QUALITY,
+          );
           setTime(0);
-          item.setOnRecordingStatusUpdate((status) => setTime(seconds(status.durationMillis)));
+          item.setOnRecordingStatusUpdate((status) =>
+            setTime(seconds(status.durationMillis)),
+          );
           await item.startAsync();
-          if (!mounted.current || AppState.currentState === 'background') {
+          if (!mounted.current || AppState.currentState === "background") {
             await item.stopAndUnloadAsync();
             await resetAudio();
             return;
@@ -151,12 +209,12 @@ export default function CreateScreen() {
           throw e;
         }
       },
-      'Mikrofon se nepodařilo spustit. Zkus zavřít jiné aplikace, které ho používají.',
+      "Mikrofon se nepodařilo spustit. Zkus zavřít jiné aplikace, které ho používají.",
     );
   }
   function stopRecording() {
     return run(
-      'Ukládám hlas…',
+      "Ukládám hlas…",
       async () => {
         const item = rec.current;
         if (!item) return;
@@ -165,55 +223,89 @@ export default function CreateScreen() {
           const status = await item.stopAndUnloadAsync();
           const uri = item.getURI();
           if (!uri || status.durationMillis < 300) throw new Error();
-          setVoice({ voiceUri: uri, voiceMime: 'audio/mp4', voiceName: 'Nahrávka.m4a' });
+          setVoice({
+            voiceUri: uri,
+            voiceMime: "audio/mp4",
+            voiceName: "Nahrávka.m4a",
+          });
         } finally {
           setRecording(false);
           await resetAudio();
         }
       },
-      'Nahrávku se nepodařilo uložit. Zkus prosím delší vzkaz.',
+      "Nahrávku se nepodařilo uložit. Zkus prosím delší vzkaz.",
     );
   }
   function pick() {
     return run(
-      'Vybírám soubor…',
+      "Vybírám soubor…",
       async () => {
         await audio.stop();
         const result = await DocumentPicker.getDocumentAsync({
-          type: 'audio/*',
+          type: "audio/*",
           copyToCacheDirectory: true,
           multiple: false,
         });
         if (result.canceled) return;
         const a = result.assets[0];
         if (a.size === 0) throw new Error();
-        setVoice({ voiceUri: a.uri, voiceMime: a.mimeType || 'audio/mpeg', voiceName: a.name });
+        setVoice({
+          voiceUri: a.uri,
+          voiceMime: a.mimeType || "audio/mpeg",
+          voiceName: a.name,
+        });
       },
-      'Soubor se nepodařilo otevřít. Vyber jinou nahrávku.',
+      "Soubor se nepodařilo otevřít. Vyber jinou nahrávku.",
     );
   }
   function submit() {
     if (!selected || !voice || recording || link) return;
     return run(
-      'Připravuji přání…',
+      "Připravuji přání…",
       async () => {
         await audio.stop();
-        const result = await submitRenderRequest({ ...voice, selectedTrack: selected }, setBusy);
+        const result = await submitRenderRequest(
+          { ...voice, selectedTrack: selected },
+          setBusy,
+        );
         setLink(result.shareLink);
-        go('result');
+        go("result");
+        if (voice.voiceUri.includes("/m4u-draft-"))
+          void clearDraft().catch(() => {});
+        void rememberGreeting({
+          link: result.shareLink,
+          label: recipient
+            ? "Pro " + recipient
+            : selected.title || selected.key,
+          note: note.trim(),
+          created: Date.now(),
+        }).catch(() =>
+          setMessage(
+            "Přání je hotové, ale jeho odkaz se nepodařilo uložit do historie.",
+          ),
+        );
       },
-      'Přání se nepodařilo dokončit. Zkontroluj připojení a zkus to znovu. Tvůj výběr zůstal uložený na této obrazovce.',
+      "Přání se nepodařilo dokončit. Zkontroluj připojení a zkus to znovu. Tvůj výběr zůstal uložený na této obrazovce.",
     );
   }
-  const shareText = [note.trim(), link].filter(Boolean).join('\n');
+  const shareText = [note.trim(), link].filter(Boolean).join("\n");
   const disabled = !!busy;
   return (
     <ScreenContainer key={step}>
-      {step !== 'result' && (
+      {!!recipient && <Text style={styles.title}>Pro {recipient}</Text>}
+      {step !== "result" && (
         <View style={styles.stepper}>
           {Object.entries(steps).map(([id, label], i) => (
-            <View key={id} style={[styles.stepPill, id === step && styles.stepPillActive]}>
-              <Text style={[styles.stepPillText, id === step && styles.stepPillTextActive]}>
+            <View
+              key={id}
+              style={[styles.stepPill, id === step && styles.stepPillActive]}
+            >
+              <Text
+                style={[
+                  styles.stepPillText,
+                  id === step && styles.stepPillTextActive,
+                ]}
+              >
                 {i + 1} {label}
               </Text>
             </View>
@@ -236,11 +328,17 @@ export default function CreateScreen() {
           <Text style={styles.helper}>{busy}</Text>
         </View>
       )}
-      {step === 'voice' && (
+      {step === "voice" && (
         <>
-          <Text style={styles.title}>Co chceš říct?</Text>
+          <Text style={styles.title}>Nahraj vzkaz</Text>
+          <Image
+            source={require("../../assets/wave.jpg")}
+            resizeMode="cover"
+            style={{ width: "100%", height: 114, borderRadius: 16 }}
+          />
           <Text style={styles.helper}>
-            Oslov toho, komu přání posíláš. Připomeň mu třeba chvíli, kdy jste se spolu naposledy smáli.
+            Oslov toho, komu přání posíláš. Připomeň mu třeba chvíli, kdy jste
+            se spolu naposledy smáli.
           </Text>
           <View style={styles.panel}>
             <Pressable
@@ -249,9 +347,13 @@ export default function CreateScreen() {
               onPress={recording ? stopRecording : startRecording}
               style={styles.mic}
             >
-              <Text style={styles.micSymbol}>{recording ? '■' : '●'}</Text>
+              <Text style={styles.micSymbol}>{recording ? "■" : "♩"}</Text>
               <Text style={styles.section}>
-                {recording ? 'Zastavit  ·  ' + time + ' s' : voice ? 'Nahrát znovu' : 'Nahrát hlas'}
+                {recording
+                  ? "Zastavit  ·  " + time + " s"
+                  : voice
+                    ? "Nahrát znovu"
+                    : "Nahrát hlas"}
               </Text>
             </Pressable>
             {!recording && (
@@ -269,23 +371,31 @@ export default function CreateScreen() {
                 {voice.voiceName}
               </Text>
               <PrimaryButton
-                title={audio.active ? 'Zastavit poslech' : 'Poslechnout hlas'}
+                title={audio.active ? "Zastavit poslech" : "Poslechnout hlas"}
                 mode="ghost"
                 disabled={disabled}
-                onPress={() => audio.toggle('voice', voice.voiceUri)}
+                onPress={() => audio.toggle("voice", voice.voiceUri)}
               />
             </>
           )}
           <PrimaryButton
             title="Vybrat hudbu  →"
             disabled={disabled || recording || !voice}
-            onPress={() => go('music')}
+            onPress={() => go(selected ? "finish" : "music")}
           />
+          {!voice && !recording && (
+            <PrimaryButton
+              title="Nejdřív vybrat hudbu"
+              mode="ghost"
+              disabled={disabled}
+              onPress={() => go("music")}
+            />
+          )}
         </>
       )}
-      {step === 'music' && (
+      {step === "music" && (
         <>
-          <Text style={styles.title}>Vyber melodii</Text>
+          <Text style={styles.title}>Hudební knihovna</Text>
           <TextInput
             value={query}
             onChangeText={(q) => {
@@ -296,42 +406,74 @@ export default function CreateScreen() {
             placeholderTextColor={colors.textMuted}
             style={styles.input}
           />
-          {!!selected && <Text style={styles.link}>Vybráno · {selected.title || selected.key}</Text>}
           <PrimaryButton
-            title="Zkontrolovat přání  →"
+            title={onlyFavorites ? "Všechny skladby" : "♡ Oblíbené skladby"}
+            mode="ghost"
+            onPress={() => {
+              setOnlyFavorites(!onlyFavorites);
+              setCount(8);
+            }}
+          />
+          {!!selected && (
+            <Text style={styles.link}>
+              Vybráno · {selected.title || selected.key}
+            </Text>
+          )}
+          <PrimaryButton
+            title={voice ? "Zkontrolovat přání  →" : "Pokračovat k nahrávání"}
             disabled={!selected}
-            onPress={() => go('finish')}
+            onPress={() => go(voice ? "finish" : "voice")}
           />
           {loading && !tracks.length && (
-            <Text style={styles.helper}>Načítám hudbu… První připojení může chvíli trvat.</Text>
+            <Text style={styles.helper}>
+              Načítám hudbu… První připojení může chvíli trvat.
+            </Text>
           )}
           {!loading && !tracks.length && (
-            <PrimaryButton title="Načíst knihovnu znovu" onPress={loadLibrary} mode="ghost" />
+            <PrimaryButton
+              title="Načíst knihovnu znovu"
+              onPress={loadLibrary}
+              mode="ghost"
+            />
           )}
           {!!tracks.length && !filtered.length && (
-            <Text style={styles.helper}>Nic jsme nenašli. Zkus jiná slova.</Text>
+            <Text style={styles.helper}>
+              Nic jsme nenašli. Zkus jiná slova.
+            </Text>
           )}
           {filtered.slice(0, count).map((t) => {
             const chosen = selected?.key === t.key;
             const playing = audio.active === t.key;
             const title = t.title || t.key;
             return (
-              <View key={t.key} style={[styles.track, styles.line, chosen && styles.trackActive]}>
+              <View
+                key={t.key}
+                style={[
+                  styles.track,
+                  styles.line,
+                  chosen && styles.trackActive,
+                ]}
+              >
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={(playing ? 'Zastavit ' : 'Poslechnout ') + title}
+                  accessibilityLabel={
+                    (playing ? "Zastavit " : "Poslechnout ") + title
+                  }
                   style={styles.listen}
                   onPress={() =>
                     audio.toggle(
                       t.key,
-                      toAbsoluteApiUrl(t.previewUrl || '/api/media/' + encodeURIComponent(t.key)),
+                      toAbsoluteApiUrl(
+                        t.previewUrl ||
+                          "/api/media/" + encodeURIComponent(t.key),
+                      ),
                     )
                   }
                 >
                   {playing && audio.loading ? (
                     <ActivityIndicator color={colors.accent} />
                   ) : (
-                    <Text style={styles.section}>{playing ? '■' : '▶︎'}</Text>
+                    <Text style={styles.section}>{playing ? "■" : "▶︎"}</Text>
                   )}
                 </Pressable>
                 <Pressable
@@ -344,29 +486,76 @@ export default function CreateScreen() {
                   }}
                 >
                   <Text style={styles.trackTitle}>{title}</Text>
-                  <Text style={styles.trackMeta}>{chosen ? '✓ Vybráno' : 'Vybrat skladbu'}</Text>
+                  <Text style={styles.trackMeta}>
+                    {chosen ? "✓ Vybráno" : "Vybrat skladbu"}
+                    {t.durationSec
+                      ? " · " +
+                        Math.floor(t.durationSec / 60) +
+                        ":" +
+                        String(Math.floor(t.durationSec % 60)).padStart(2, "0")
+                      : ""}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    favorites.some((f) => f.key === t.key)
+                      ? "Odebrat z oblíbených"
+                      : "Přidat do oblíbených"
+                  }
+                  onPress={() =>
+                    toggleFavorite(t)
+                      .then((x) => setFavorites(x.favorites))
+                      .catch(() => setError("Oblíbené se nepodařilo uložit."))
+                  }
+                  hitSlop={6}
+                >
+                  <Text style={{ color: colors.accent, fontSize: 25 }}>
+                    {favorites.some((f) => f.key === t.key) ? "♥" : "♡"}
+                  </Text>
                 </Pressable>
               </View>
             );
           })}
           {count < filtered.length && (
-            <PrimaryButton title="Další skladby" mode="ghost" onPress={() => setCount(count + 10)} />
+            <PrimaryButton
+              title="Další skladby"
+              mode="ghost"
+              onPress={() => setCount(count + 10)}
+            />
           )}
-          {!!selected && <PrimaryButton title="Zkontrolovat přání  →" onPress={() => go('finish')} />}
-          <PrimaryButton title="Zpět na hlas" mode="ghost" onPress={() => go('voice')} />
+          {!!selected && (
+            <PrimaryButton
+              title={voice ? "Zkontrolovat přání  →" : "Pokračovat k nahrávání"}
+              onPress={() => go(voice ? "finish" : "voice")}
+            />
+          )}
+          <PrimaryButton
+            title="Zpět na hlas"
+            mode="ghost"
+            onPress={() => go("voice")}
+          />
         </>
       )}
-      {step === 'finish' && (
+      {step === "finish" && (
         <>
-          <Text style={styles.title}>Všechno sedí?</Text>
+          <Text style={styles.title}>Náhled přání</Text>
+          <Image
+            source={require("../../assets/wave.jpg")}
+            resizeMode="cover"
+            style={{ width: "100%", height: 100, borderRadius: 16 }}
+          />
           <View style={styles.panel}>
             <Text style={styles.reviewLabel}>Hlas</Text>
             <Text style={styles.reviewValue}>{voice?.voiceName}</Text>
             <Text style={styles.reviewLabel}>Hudba</Text>
-            <Text style={styles.reviewValue}>{selected?.title || selected?.key}</Text>
+            <Text style={styles.reviewValue}>
+              {selected?.title || selected?.key}
+            </Text>
           </View>
           <Text style={styles.helper}>
-            Věnování přidáme ke zprávě s odkazem. Ve zvuku zůstane jen tvůj hlas a hudba.
+            Věnování přidáme ke zprávě s odkazem. Ve zvuku zůstane jen tvůj hlas
+            a hudba.
           </Text>
           <TextInput
             style={[styles.input, styles.greetingInput]}
@@ -379,11 +568,11 @@ export default function CreateScreen() {
             placeholderTextColor={colors.textMuted}
           />
           <Text style={styles.helper}>
-            Po potvrzení odešleme hlas na server Melody4U. Přání půjde poslouchat 24 hodin od vytvoření
-            odkazu.
+            Po potvrzení odešleme hlas na server Melody4U. Přání půjde
+            poslouchat 24 hodin od vytvoření odkazu.
           </Text>
           <PrimaryButton
-            title={busy || 'Vytvořit přání za 0 Kč'}
+            title={busy || "Vytvořit přání za 0 Kč"}
             onPress={submit}
             disabled={disabled || !voice || !selected}
           />
@@ -391,14 +580,39 @@ export default function CreateScreen() {
             title="Zpět na hudbu"
             mode="ghost"
             disabled={disabled}
-            onPress={() => go('music')}
+            onPress={() => go("music")}
           />
         </>
       )}
-      {step === 'result' && (
+      {step !== "result" && !!voice && !recording && (
+        <PrimaryButton
+          title="Uložit rozpracované přání"
+          mode="ghost"
+          disabled={disabled}
+          onPress={() =>
+            run(
+              "Ukládám koncept…",
+              async () => {
+                const stored = await saveDraft({
+                  recipient,
+                  note,
+                  voice,
+                  track: selected,
+                });
+                setVoice(stored);
+                setMessage("Koncept uložen v telefonu.");
+              },
+              "Koncept se nepodařilo uložit.",
+            )
+          }
+        />
+      )}
+      {step === "result" && (
         <>
           <Text style={styles.title}>Přání je hotové!</Text>
-          <Text style={styles.helper}>Pošli ho někomu blízkému. Odkaz platí 24 hodin od vytvoření.</Text>
+          <Text style={styles.helper}>
+            Pošli ho někomu blízkému. Odkaz platí 24 hodin od vytvoření.
+          </Text>
           <View style={styles.panel}>
             <Text selectable style={styles.reviewValue}>
               {shareText}
@@ -409,11 +623,11 @@ export default function CreateScreen() {
             disabled={disabled}
             onPress={() =>
               run(
-                'Otevírám sdílení…',
+                "Otevírám sdílení…",
                 async () => {
                   await Share.share({ message: shareText });
                 },
-                'Zkopíruj odkaz a vlož ho do zprávy.',
+                "Zkopíruj odkaz a vlož ho do zprávy.",
               )
             }
           />
@@ -423,12 +637,29 @@ export default function CreateScreen() {
             disabled={disabled}
             onPress={() =>
               run(
-                'Kopíruji…',
+                "Kopíruji…",
                 async () => {
-                  if (!(await Clipboard.setStringAsync(link))) throw new Error();
-                  setMessage('Odkaz zkopírován.');
+                  if (!(await Clipboard.setStringAsync(link)))
+                    throw new Error();
+                  setMessage("Odkaz zkopírován.");
                 },
-                'Označ odkaz dlouhým stiskem a zkopíruj ho.',
+                "Označ odkaz dlouhým stiskem a zkopíruj ho.",
+              )
+            }
+          />
+          <PrimaryButton
+            title={qr ? "Skrýt QR kód" : "Ukázat QR kód"}
+            mode="ghost"
+            onPress={() => setQR(!qr)}
+          />
+          {qr && <QRCode value={link} />}
+          <PrimaryButton
+            title="Pohled příjemce"
+            mode="ghost"
+            disabled={disabled}
+            onPress={() =>
+              Linking.openURL(link).catch(() =>
+                setError("Odkaz se nepodařilo otevřít."),
               )
             }
           />
@@ -437,13 +668,14 @@ export default function CreateScreen() {
             mode="ghost"
             disabled={disabled}
             onPress={() => {
+              setQR(false);
               setVoice(undefined);
               setSelected(undefined);
-              setNote('');
-              setLink('');
-              setQuery('');
+              setNote("");
+              setLink("");
+              setQuery("");
               setCount(8);
-              go('voice');
+              go("voice");
             }}
           />
         </>
@@ -452,12 +684,12 @@ export default function CreateScreen() {
   );
 }
 const styles = StyleSheet.create({
-  title: { color: colors.text, fontSize: 28, fontWeight: '800' },
+  title: { color: colors.text, fontSize: 28, fontWeight: "800" },
 
   stepper: {
-    flexDirection: 'row',
+    flexDirection: "row",
     gap: 8,
-    flexWrap: 'wrap',
+    flexWrap: "wrap",
   },
   stepPill: {
     borderWidth: 1,
@@ -471,7 +703,7 @@ const styles = StyleSheet.create({
     borderColor: colors.accent,
     backgroundColor: colors.panelAlt,
   },
-  stepPillText: { color: colors.textMuted, fontSize: 12, fontWeight: '700' },
+  stepPillText: { color: colors.textMuted, fontSize: 12, fontWeight: "700" },
   stepPillTextActive: { color: colors.accent },
   panel: {
     backgroundColor: colors.panel,
@@ -481,63 +713,63 @@ const styles = StyleSheet.create({
     padding: 14,
     gap: 10,
   },
-  section: { color: colors.text, fontSize: 18, fontWeight: '700' },
+  section: { color: colors.text, fontSize: 18, fontWeight: "700" },
   helper: { color: colors.textMuted, lineHeight: 20 },
   input: {
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 10,
+    borderRadius: 16,
     padding: 10,
     color: colors.text,
     backgroundColor: colors.panelAlt,
   },
   greetingInput: {
     minHeight: 96,
-    textAlignVertical: 'top',
+    textAlignVertical: "top",
   },
 
   track: {
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 10,
+    borderRadius: 16,
     padding: 10,
     marginBottom: 0,
     backgroundColor: colors.panelAlt,
   },
   trackActive: { borderColor: colors.accent },
-  trackTitle: { color: colors.text, fontWeight: '700' },
+  trackTitle: { color: colors.text, fontWeight: "700" },
   trackMeta: { color: colors.textMuted, fontSize: 12, marginTop: 3 },
   reviewLabel: {
     color: colors.textMuted,
     fontSize: 12,
-    textTransform: 'uppercase',
+    textTransform: "uppercase",
     letterSpacing: 0.5,
   },
   reviewValue: {
     color: colors.text,
     fontSize: 15,
   },
-  link: { color: colors.success, fontWeight: '700' },
-  line: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  mic: { alignItems: 'center', paddingVertical: 16, gap: 12 },
+  link: { color: colors.success, fontWeight: "700" },
+  line: { flexDirection: "row", alignItems: "center", gap: 12 },
+  mic: { alignItems: "center", paddingVertical: 16, gap: 12 },
   micSymbol: {
     fontSize: 34,
-    textAlign: 'center',
+    textAlign: "center",
     lineHeight: 80,
-    backgroundColor: '#f6aed5',
+    backgroundColor: colors.accent,
     color: colors.bg,
     width: 80,
     height: 80,
     borderRadius: 40,
-    overflow: 'hidden',
+    overflow: "hidden",
   },
   listen: {
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     height: 46,
     width: 46,
     borderRadius: 23,
     backgroundColor: colors.border,
   },
-  alert: { color: '#ffb4c7', lineHeight: 21 },
+  alert: { color: "#ffb4c7", lineHeight: 21 },
 });

@@ -1,3 +1,9 @@
+# Melody4U 1.2.0 – testovací redesign
+
+[Nový design, funkce, sestavení a omezení](README-1.2.0.md) · [Android build v Actions](https://github.com/littleleg198602/melody4U-aplikace/actions/workflows/android-preview-1.2.yml)
+
+Níže je archiv předchozí verze 1.1.0; její odkaz nestahuje novou verzi.
+
 # Melody4U 1.1.0 pro Android
 
 Testovací sestavení s českým kalendářem, vlastními událostmi a místními připomínkami. Vytvoření hudebního přání používá provozní službu Melody4U.
