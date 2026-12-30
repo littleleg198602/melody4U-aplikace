@@ -1,0 +1,28 @@
+name: Archive the tested Melody4U 1.1.0 APK
+on:
+  push:
+    branches: ['release/1.1.0']
+    paths: ['.github/workflows/archive-1.1.0.yml']
+permissions:
+  contents: write
+jobs:
+  archive:
+    if: github.repository == 'littleleg198602/melody4U-aplikace' && github.event.before == 'a75f597d2a6c4578a8411785a0180abc5e962336'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Verify and preserve the signed beta without rebuilding
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd downloads
+          file=Melody4U-Test-1.1.0.apk
+          curl --fail --silent --show-error --retry 2 --max-time 80 --proto '=https' "https://melody4u.com/android/$file" -o "$file"
+          sha256sum --check SHA256SUMS
+          test "$(git hash-object "$file")" = 3d1a403fcab88be5200eeb97efcb4358a2f53422
+          git add -- "$file"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Archive verified Melody4U Test 1.1.0 (Android ARM64)"
+          git push origin HEAD:refs/heads/release/1.1.0
