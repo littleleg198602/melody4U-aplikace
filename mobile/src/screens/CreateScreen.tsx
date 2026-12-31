@@ -275,7 +275,7 @@ export default function CreateScreen() {
         void rememberGreeting({
           link: result.shareLink,
           label: recipient
-            ? "Pro " + recipient
+            ? "Přání · " + recipient
             : selected.title || selected.key,
           note: note.trim(),
           created: Date.now(),
@@ -292,7 +292,12 @@ export default function CreateScreen() {
   const disabled = !!busy;
   return (
     <ScreenContainer key={step}>
-      {!!recipient && <Text style={styles.title}>Pro {recipient}</Text>}
+      {!!recipient && (
+        <View style={{ gap: 4 }}>
+          <Text style={styles.reviewLabel}>Příjemce přání</Text>
+          <Text style={styles.title}>{recipient}</Text>
+        </View>
+      )}
       {step !== "result" && (
         <View style={styles.stepper}>
           {Object.entries(steps).map(([id, label], i) => (

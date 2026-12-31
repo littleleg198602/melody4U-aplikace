@@ -336,6 +336,8 @@ test("Hudba jako první, návrat k hlasu a kontrola bez dvojího výběru", asyn
   await c.click("Pokračovat k nahrávání");
   await c.click("Vybrat zvukový");
   assert.ok(c.hasText("Eva"));
+  assert.ok(c.hasText("Příjemce přání"));
+  assert.ok(!c.hasText("Pro Eva"));
   assert.ok(c.hasText("Vybraná skladba"));
   await c.click("Přejít na náhled");
   assert.ok(c.hasText("Náhled přání"));

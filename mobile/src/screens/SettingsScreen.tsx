@@ -115,7 +115,7 @@ export default function SettingsScreen() {
             <>
               {row(
                 draft.recipient
-                  ? "Pro " + draft.recipient
+                  ? "Přání · " + draft.recipient
                   : "Rozpracované přání",
                 "Pokračovat v úpravách",
                 () =>
