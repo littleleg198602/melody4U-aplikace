@@ -9,6 +9,7 @@ export default function EventCard({
   birthday = false,
   onCreate,
   children,
+  chooser,
 }: {
   tag: string;
   title: string;
@@ -16,6 +17,7 @@ export default function EventCard({
   birthday?: boolean;
   onCreate: () => void;
   children?: React.ReactNode;
+  chooser?: React.ReactNode;
 }) {
   return (
     <LinearGradient colors={["#38104e", "#2a0d40", "#491044"]} style={s.panel}>
@@ -41,8 +43,9 @@ export default function EventCard({
           <Text style={s.subtitle}>{subtitle}</Text>
         </View>
       </View>
-      {children}
+      {chooser}
       <PrimaryButton title="Vytvořit přání" onPress={onCreate} />
+      {children}
     </LinearGradient>
   );
 }

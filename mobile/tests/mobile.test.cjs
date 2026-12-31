@@ -20,7 +20,12 @@ const library = process.env.M4U_FIXTURE
   ? JSON.parse(fs.readFileSync(process.env.M4U_FIXTURE))
   : example;
 
-function setup({ media = example, locked = false, granted = true } = {}) {
+function setup({
+  media = example,
+  locked = false,
+  granted = true,
+  recipient = "",
+} = {}) {
   const calls = [],
     plays = [],
     shared = [],
@@ -77,7 +82,7 @@ function setup({ media = example, locked = false, granted = true } = {}) {
       },
     },
     "expo-router": {
-      useLocalSearchParams: () => ({ id: "abc" }),
+      useLocalSearchParams: () => ({ id: "abc", recipient }),
       useFocusEffect: (cb) => React.useEffect(cb, [cb]),
     },
     "expo-document-picker": {
@@ -165,6 +170,10 @@ function setup({ media = example, locked = false, granted = true } = {}) {
       tree.root.findByType("input").props.onChangeText(value);
     });
   return {
+    hasText: (x) =>
+      tree.root
+        .findAllByType("text")
+        .some((t) => t.children.join("").includes(x)),
     api: local("@/services/api"),
     handlers,
     show,
@@ -320,14 +329,23 @@ test("Pomalé načítání nesmí způsobit dvojité odeslání", async () => {
 });
 
 test("Hudba jako první, návrat k hlasu a kontrola bez dvojího výběru", async () => {
-  const c = setup();
+  const c = setup({ recipient: "Eva" });
   await c.show("CreateScreen");
   await c.click("Nejdřív vybrat hudbu");
   await c.click("Vybrat skladbu");
   await c.click("Pokračovat k nahrávání");
   await c.click("Vybrat zvukový");
-  await c.click("Vybrat hudbu");
+  assert.ok(c.hasText("Eva"));
+  assert.ok(c.hasText("Vybraná skladba"));
+  await c.click("Přejít na náhled");
+  assert.ok(c.hasText("Náhled přání"));
+  await c.click("Přehrát vzkaz");
+  await c.click("Přehrát ukázku skladby");
+  assert.equal(c.plays.length, 2);
   await c.click("Vytvořit přání");
   assert.equal(c.calls.filter((x) => x[0] === "/api/share").length, 1);
+  await c.click("Další přání");
+  assert.ok(!c.hasText("Eva"));
+  assert.ok(!c.hasText("Vybraná skladba"));
   await c.close();
 });

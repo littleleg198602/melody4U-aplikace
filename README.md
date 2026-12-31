@@ -1,41 +1,21 @@
-# Melody4U 1.2.0 – testovací redesign
+# Melody4U 1.2.1 pro Android
 
-[Nový design, funkce, sestavení a omezení](README-1.2.0.md) · [Android build v Actions](https://github.com/littleleg198602/melody4U-aplikace/actions/workflows/android-preview-1.2.yml)
+Testovací aktualizace pro instalaci přes verzi 1.2.0. Aplikace se v telefonu jmenuje **Melody4U 1.2 Test** a má kód verze 5. Data z oddělené verze 1.1.0 se nepřenášejí. Před instalací aktualizace nemaž aplikaci ani její data.
 
-Níže je archiv předchozí verze 1.1.0; její odkaz nestahuje novou verzi.
+## Co se změnilo
 
-# Melody4U 1.1.0 pro Android
+- Pokud už vybraný čas upozornění uplynul, editor nabídne čas v den oslavy. Datum události a čas upozornění počítá samostatně.
+- Při společných jmeninách se do přání přenese vybrané jméno. Výběr lze změnit i přímo v kartě dne.
+- Na úvodní obrazovce najdeš všechny dnešní uložené události. U každé můžeš rovnou vytvořit přání.
+- Nová připomínka začíná výběrem příležitosti. Při zadání jména v editoru svátku lze vybrat odpovídající datum.
+- Pokud začneš hudbou, uvidíš vybranou skladbu a po přidání hlasu můžeš přejít na náhled. Obě stopy lze zkontrolovat zvlášť. Mix vzniká až po potvrzení na serveru.
+- Další přání vymaže předchozího příjemce a rozpracovaný výběr na obrazovce tvorby.
+- Sestavení zahrnuje čtyři architektury. Kontrola APK zachytí chybějící knihovny Expo a React Native Screens.
 
-Testovací sestavení s českým kalendářem, vlastními událostmi a místními připomínkami. Vytvoření hudebního přání používá provozní službu Melody4U.
+## Sestavení a kontrola
 
-[Stáhnout APK z Melody4U](https://melody4u.com/android/Melody4U-Test-1.1.0.apk) · [Stránka s QR kódem](https://melody4u.com/android/) · [Zdrojové soubory a postup sestavení](mobile/README.md)
+[Postup pro Android](mobile/README.md) · [Prototyp](Melody4U_Prototyp.pptx) · [Historie verze 1.2.0](README-1.2.0.md)
 
-## Ověření souboru
+V adresáři `mobile` spusť na Windows `build-test.cmd`. Testy lze spustit samostatně pomocí `npm ci`, `npm run typecheck` a `npm test`. Obsah sestaveného balíčku ověříš příkazem `node verify-apk.cjs Melody4U-Test.apk`. Skript kontroluje přítomnost nativních knihoven. Podpis a běh na zařízení se ověřují samostatně.
 
-| Položka | Hodnota |
-| --- | --- |
-| Název souboru | Melody4U-Test-1.1.0.apk |
-| Verze | 1.1.0, kód 3 |
-| Identifikátor | com.melody4u.mobile.preview |
-| Kompatibilita | Android 7.0 a novější, ARM64 |
-| Velikost | 26 349 974 bajtů |
-| Podpis | Testovací |
-| SHA-256 | `489d0952e3787406cc6851c302f7898b3c12ed7ee78f7cd21e7917d33ae391d5` |
-
-Ve Windows lze otisk po stažení ověřit v PowerShellu.
-
-```powershell
-Get-FileHash .\Melody4U-Test-1.1.0.apk -Algorithm SHA256
-```
-
-## Kontroly zdrojového kódu
-
-V adresáři `mobile` spusť na počítači s Node.js 22 nebo 24 následující příkazy.
-
-```sh
-npm ci
-npm run typecheck
-npm test
-```
-
-Testy simulují server i nativní funkce telefonu. Pro ověření připomínek v systému Android je potřeba nainstalovaná aplikace a povolení oznámení.
+Větev zachovává archivní soubory v adresáři `downloads` i starší workflow. APK 1.1.0 v archivu patří k původní verzi.

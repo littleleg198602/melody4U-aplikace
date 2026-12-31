@@ -34,6 +34,8 @@ import {
   valid,
   search,
   next,
+  eventDay,
+  pendingAlert,
   occurs,
   caption,
 } from "@/services/calendar";
@@ -102,7 +104,35 @@ function Editor({
   const [busy, working] = useState(false);
   const [blocked, block] = useState(false);
   const [error, warn] = useState("");
-  const occurrence = next(r, new Date());
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setClock(new Date()), 10000);
+    return () => clearInterval(timer);
+  }, []);
+  const day = eventDay(r, clock);
+  const occurrence = pendingAlert(r, clock);
+  const suggest = day && {
+    ...r,
+    ...day,
+    lead: 0,
+    time: initialTime(day, clock),
+  };
+  const [finding, setFinding] = useState(false);
+  const matches =
+    finding && r.kind === "Svátek" ? search(r.label, dateOf(clock)) : [];
+  function chooseName(value: Day & { name: string }) {
+    Keyboard.dismiss();
+    setFinding(false);
+    setDateText(fmt(value));
+    setDateError(false);
+    change({
+      label: value.name,
+      y: value.y,
+      m: value.m,
+      d: value.d,
+      time: initialTime(value, clock),
+    });
+  }
   const movable =
     r.kind === "Vlastní" &&
     /^Vel(ikonoční|ký pátek)/.test(initial.label) &&
@@ -115,7 +145,9 @@ function Editor({
     if (!local || busy) return;
     working(true);
     try {
-      const when = next(r, new Date());
+      const now = new Date();
+      const when = pendingAlert(r, now);
+      setClock(now);
       if (!remove) {
         if (dateError || !when || !r.label.trim()) {
           warn("Doplň název a zvol budoucí čas.");
@@ -179,7 +211,11 @@ function Editor({
           />
         </View>
         <Text style={s.head}>
-          {existing ? "Upravit připomínku" : "Nová připomínka"}
+          {existing
+            ? "Upravit připomínku"
+            : r.kind === "Vlastní"
+              ? "Vlastní událost"
+              : r.kind}
         </Text>
         <View style={s.wrap}>
           {["Svátek", "Narozeniny", "Výročí", "Vlastní"].map((kind) => (
@@ -187,7 +223,10 @@ function Editor({
               key={kind}
               label={kind}
               active={kind === r.kind}
-              press={() => change({ kind, annual: kind !== "Vlastní" })}
+              press={() => {
+                setFinding(kind === "Svátek");
+                change({ kind, annual: kind !== "Vlastní" });
+              }}
             />
           ))}
         </View>
@@ -198,18 +237,40 @@ function Editor({
           placeholder={
             r.kind === "Vlastní"
               ? "Co si chceš připomenout?"
-              : "Jméno nebo název"
+              : r.kind === "Svátek"
+                ? "Hledat jméno"
+                : "Jméno nebo název"
           }
           value={r.label}
-          onChangeText={(label) => change({ label })}
+          onChangeText={(label) => {
+            setFinding(true);
+            change({ label });
+          }}
           maxLength={70}
         />
+        {matches.length > 0 && (
+          <View style={{ gap: 6 }}>
+            <Text style={s.muted}>Vyber jméno pro doplnění data svátku</Text>
+            {matches.map((x) => (
+              <Pressable
+                key={x.name + fmt(x)}
+                style={s.entry}
+                accessibilityRole="button"
+                onPress={() => chooseName(x)}
+              >
+                <Text style={s.bold}>{x.name}</Text>
+                <Text style={s.link}>{fmt(x)} ›</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
         <Text style={s.bold}>Datum (den. měsíc. rok)</Text>
         <TextInput
           accessibilityLabel="Datum"
           style={s.input}
           value={dateText}
           onChangeText={(value) => {
+            setFinding(false);
             setDateText(value);
             const match = /^\s*(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\s*$/.exec(
               value,
@@ -269,9 +330,22 @@ function Editor({
                 fmt(dateOf(occurrence.date)) +
                 " kolem " +
                 occurrence.date.toTimeString().slice(0, 5)
-              : "Tento čas už uplynul. Vyber pozdější čas nebo roční opakování."}
+              : day
+                ? "Čas upozornění pro " +
+                  fmt(day) +
+                  " už uplynul. Zvol kratší předstih nebo pozdější čas."
+                : "Datum už uplynulo. Vyber budoucí den."}
           </Text>
         </View>
+        {!dateError &&
+          !occurrence &&
+          suggest &&
+          pendingAlert(suggest, clock) && (
+            <Chip
+              label={"Připomenout v den akce v " + suggest.time}
+              press={() => change({ lead: 0, time: suggest.time })}
+            />
+          )}
         {!!error && <Text style={s.bad}>{error}</Text>}
         {blocked && !enabled && <Settings />}
         <PrimaryButton
@@ -312,9 +386,11 @@ export default function CalendarScreen() {
   const [now, setNow] = useState(() => new Date());
   const today = dateOf(now);
   const [v, select] = useState(today);
+  const [choice, choose] = useState<string>();
   const [q, query] = useState("");
   const [all, setAll] = useState<Reminder[]>([]);
   const [draft, edit] = useState<Reminder>();
+  const [choosingKind, showKinds] = useState(false);
   const [enabled, enable] = useState(false);
   const [ready, loaded] = useState(false);
   const [failure, fail] = useState(false);
@@ -327,6 +403,7 @@ export default function CalendarScreen() {
     ) {
       const [y, m, d] = params.on.split("-").map(Number);
       if (valid({ y, m, d })) {
+        choose(undefined);
         select({ y, m, d });
         query("");
       }
@@ -374,13 +451,19 @@ export default function CalendarScreen() {
     .filter((r) => occurs(r, v))
     .sort((a, b) => Number(b.id === params.id) - Number(a.id === params.id));
   const matches = search(q, today);
+  const people = Array.from(
+    new Set([...selected.map((r) => r.label), ...names(v)]),
+  );
+  const person = choice && people.includes(choice) ? choice : people[0];
+  const chosenEvent = selected.find((r) => r.label === person);
   const sorted = all
     .map((r) => ({ r, n: next(r, now) }))
     .sort(
       (a, b) =>
         (a.n?.date.getTime() ?? Infinity) - (b.n?.date.getTime() ?? Infinity),
     );
-  function go(value: Day) {
+  function go(value: Day & { name?: string }) {
+    choose(value.name);
     Keyboard.dismiss();
     select({ y: value.y, m: value.m, d: value.d });
     query("");
@@ -393,15 +476,8 @@ export default function CalendarScreen() {
   }
   useEffect(() => {
     if (ready && params.add === "1") {
-      edit({
-        ...dateOf(new Date()),
-        id: makeId(),
-        kind: "Narozeniny",
-        label: "",
-        time: initialTime(dateOf(new Date()), new Date()),
-        annual: true,
-        lead: 0,
-      });
+      go(dateOf(new Date()));
+      showKinds(true);
       router.setParams({ add: undefined });
     }
   }, [ready, params.add]);
@@ -442,7 +518,7 @@ export default function CalendarScreen() {
     edit(undefined);
     if (!remove) {
       enable(true);
-      go(r);
+      go({ ...r, name: r.label });
     }
     tell(
       remove
@@ -458,7 +534,7 @@ export default function CalendarScreen() {
   const create = () =>
     router.push({
       pathname: "/create",
-      params: { recipient: selected[0]?.label || names(v)[0] || "" },
+      params: { recipient: person || "" },
     });
   const row = (r: Reminder, detail: string) => (
     <Pressable
@@ -624,12 +700,29 @@ export default function CalendarScreen() {
           {ready && all.length > 0 && !enabled && <Settings />}
           <EventCard
             tag={fmt(v) === fmt(today) ? "Dnes" : fmt(v)}
-            title={selected[0]?.label || title(v) || "Vybraný den"}
+            title={person || title(v) || "Vybraný den"}
             subtitle={
-              selected[0]?.kind || (names(v).length ? "Svátek" : "Událost")
+              chosenEvent?.kind || (names(v).length ? "Svátek" : "Událost")
             }
-            birthday={selected[0]?.kind === "Narozeniny"}
+            birthday={chosenEvent?.kind === "Narozeniny"}
             onCreate={create}
+            chooser={
+              people.length > 1 && (
+                <View style={{ gap: 8 }}>
+                  <Text style={s.bold}>Komu chceš vytvořit přání?</Text>
+                  <View style={s.wrap}>
+                    {people.map((name) => (
+                      <Chip
+                        key={name}
+                        label={name}
+                        active={name === person}
+                        press={() => choose(name)}
+                      />
+                    ))}
+                  </View>
+                </View>
+              )
+            }
           >
             {!!fest && <Text style={s.bold}>{fest}</Text>}
             {names(v).length > 0 && <Text style={s.muted}>Svátek slaví</Text>}
@@ -658,7 +751,7 @@ export default function CalendarScreen() {
               <PrimaryButton
                 title="+ Přidat připomínku"
                 mode="ghost"
-                onPress={() => add("", "Narozeniny")}
+                onPress={() => showKinds(true)}
               />
             )}
           </EventCard>
@@ -672,7 +765,7 @@ export default function CalendarScreen() {
           {sorted.map(({ r, n }) =>
             row(
               r,
-              fmt({ ...r, y: n?.y ?? r.y }) +
+              fmt(eventDay(r, now) ?? r) +
                 (n
                   ? "   ·   Upozornění " +
                     fmt(dateOf(n.date)) +
@@ -686,6 +779,46 @@ export default function CalendarScreen() {
             něco později.
           </Text>
         </>
+      )}
+      {choosingKind && (
+        <Modal
+          visible
+          animationType="slide"
+          onRequestClose={() => showKinds(false)}
+        >
+          <ScrollView
+            style={{ backgroundColor: c.bg }}
+            contentContainerStyle={s.editor}
+          >
+            <View style={s.row}>
+              <Text style={s.head}>Nová připomínka</Text>
+              <Chip label="Zrušit" press={() => showKinds(false)} />
+            </View>
+            <Text style={s.muted}>Co si chceš připomenout?</Text>
+            {[
+              ["Narozeniny", "Zadej jméno a datum."],
+              ["Svátek", "Najdi datum podle jména."],
+              ["Výročí", "Připomeň si společný den."],
+              ["Vlastní", "Pojmenuj událost podle sebe."],
+            ].map(([kind, detail]) => (
+              <Pressable
+                key={kind}
+                accessibilityRole="button"
+                style={s.entry}
+                onPress={() => {
+                  showKinds(false);
+                  add("", kind, kind !== "Vlastní");
+                }}
+              >
+                <View style={{ flex: 1, gap: 5 }}>
+                  <Text style={s.bold}>{kind}</Text>
+                  <Text style={s.muted}>{detail}</Text>
+                </View>
+                <Text style={s.link}>›</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </Modal>
       )}
       {draft && (
         <Editor

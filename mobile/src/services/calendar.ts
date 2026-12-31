@@ -116,3 +116,21 @@ export function initialTime(day: Day, now: Date) {
     String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0')
   );
 }
+
+// An event belongs to a calendar day even if its advance alert has already passed.
+export function eventDay(r: Reminder, now: Date): Day | undefined {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const first = r.annual ? Math.max(r.y, now.getFullYear()) : r.y;
+  for (let y = first; y <= first + (r.annual ? 8 : 0); y++) {
+    const day = { y, m: r.m, d: r.d };
+    if (valid(day) && new Date(y, r.m - 1, r.d) >= today) return day;
+  }
+}
+
+// A reminder being edited must apply to the displayed occurrence, including on New Year's Eve.
+export function pendingAlert(r: Reminder, now: Date) {
+  const day = eventDay(r, now);
+  if (!day) return;
+  const date = alarm(r, day.y);
+  if (date > now) return { date, y: day.y };
+}

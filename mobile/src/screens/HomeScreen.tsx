@@ -10,9 +10,8 @@ import {
   fmt,
   names,
   title,
-  occurs,
+  eventDay,
   months,
-  valid,
   Reminder,
   Day,
 } from "@/services/calendar";
@@ -20,22 +19,9 @@ import { usePlayer } from "@/services/usePlayer";
 
 function upcoming(rows: Reminder[], now: Date) {
   const result: { r: Reminder; day: Day; date: Date }[] = [];
-  const today = dateOf(now);
-  const start = new Date(today.y, today.m - 1, today.d);
   for (const r of rows) {
-    for (
-      let y = Math.max(today.y, r.y);
-      y <= Math.max(today.y, r.y) + (r.annual ? 8 : 0);
-      y++
-    ) {
-      const day = { y, m: r.m, d: r.d };
-      if (!valid(day) || !occurs(r, day)) continue;
-      const date = new Date(y, r.m - 1, r.d);
-      if (date >= start) {
-        result.push({ r, day, date });
-        break;
-      }
-    }
+    const day = eventDay(r, now);
+    if (day) result.push({ r, day, date: new Date(day.y, day.m - 1, day.d) });
   }
   return result.sort((a, b) => a.date.getTime() - b.date.getTime());
 }
@@ -68,7 +54,11 @@ export default function HomeScreen() {
   );
   const day = dateOf(now);
   const list = upcoming(rows, now);
-  const today = list.find((x) => fmt(x.day) === fmt(day));
+  const todays = list.filter((x) => fmt(x.day) === fmt(day));
+  const today = todays[0];
+  const namedays = names(day);
+  const [picked, pick] = useState("");
+  const focus = namedays.includes(picked) ? picked : namedays[0];
   const create = (name?: string) =>
     router.push({
       pathname: "/create",
@@ -85,13 +75,62 @@ export default function HomeScreen() {
       <Text style={s.heading}>Koho dnes potěšíš?</Text>
       <EventCard
         tag="Dnes"
-        title={today?.r.label || title(day) || "Někdo blízký"}
+        title={today?.r.label || focus || title(day) || "Někdo blízký"}
         subtitle={
           today?.r.kind || (names(day).length ? "Svátek" : "Hudební přání")
         }
         birthday={today?.r.kind === "Narozeniny"}
-        onCreate={() => create(today?.r.label || names(day)[0])}
+        onCreate={() => create(today?.r.label || focus)}
+        chooser={
+          !today &&
+          namedays.length > 1 && (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+              {namedays.map((name) => (
+                <Pressable
+                  accessibilityRole="button"
+                  key={name}
+                  accessibilityState={{ selected: focus === name }}
+                  onPress={() => pick(name)}
+                  style={{
+                    padding: 12,
+                    borderRadius: 12,
+                    backgroundColor: focus === name ? c.accent : c.panelAlt,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: focus === name ? c.bg : c.text,
+                      fontWeight: "700",
+                    }}
+                  >
+                    {name}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )
+        }
       />
+      {todays.length > 1 && (
+        <View style={s.list}>
+          {todays.slice(1).map(({ r }) => (
+            <Pressable
+              key={r.id}
+              accessibilityRole="button"
+              style={s.row}
+              onPress={() => create(r.label)}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={s.name}>{r.label}</Text>
+                <Text style={s.sub}>Dnes · {r.kind}</Text>
+              </View>
+              <Text style={{ color: c.accent, fontWeight: "700" }}>
+                Vytvořit přání ›
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
       <Text style={s.section}>Už brzy</Text>
       <View style={s.list}>
         {list

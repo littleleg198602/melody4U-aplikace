@@ -7,7 +7,7 @@ const React = require("react");
 const { act, create } = require("react-test-renderer");
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 process.env.TZ = "Europe/Prague";
-function harness() {
+function harness(screen = "CalendarScreen") {
   const data = {
     raw: "[]",
     enabled: true,
@@ -50,9 +50,15 @@ function harness() {
       StyleSheet: { create: (x) => x },
     },
     "expo-linear-gradient": { LinearGradient: "gradient" },
+    "expo-status-bar": { StatusBar: () => null },
+    "@/services/usePlayer": { usePlayer: () => ({}) },
     "expo-router": {
+      useFocusEffect: (cb) => React.useEffect(cb, [cb]),
       useLocalSearchParams: () => data.params,
-      useRouter: () => ({ push: (s) => (data.route = s) }),
+      useRouter: () => ({
+        setParams: (p) => Object.assign(data.params, p),
+        push: (s) => (data.route = s),
+      }),
     },
     "react-native-safe-area-context": { SafeAreaView: "safe" },
   };
@@ -79,9 +85,7 @@ function harness() {
   let tree;
   const show = () =>
     act(async () => {
-      tree = create(
-        React.createElement(local("@/screens/CalendarScreen").default),
-      );
+      tree = create(React.createElement(local("@/screens/" + screen).default));
     });
   const close = () => act(async () => tree.unmount());
   const click = (label, i = 0) =>
@@ -243,13 +247,144 @@ test("Dnešní svátek po deváté nabízí dnešní čas, budoucí svátky dev�
   );
 });
 
-test('Oznámení používá správné schéma nové testovací instalace', () => {
-  const app = require('../app.json').expo;
+test("Oznámení používá správné schéma nové testovací instalace", () => {
+  const app = require("../app.json").expo;
   const before = process.env.M4U_PREVIEW;
-  process.env.M4U_PREVIEW = '1';
-  const config = require('../app.config.js')({config:app});
-  if(before===undefined)delete process.env.M4U_PREVIEW;else process.env.M4U_PREVIEW=before;
-  const suffix = config.android.package.split('.').at(-1);
-  const kotlin = fs.readFileSync(path.join(__dirname,'../plugins/calendar/CalendarPackage.kt'),'utf8');
-  assert.ok(kotlin.includes('endsWith(".'+suffix+'") -> "'+config.scheme+'"'));
+  process.env.M4U_PREVIEW = "1";
+  const config = require("../app.config.js")({ config: app });
+  if (before === undefined) delete process.env.M4U_PREVIEW;
+  else process.env.M4U_PREVIEW = before;
+  const suffix = config.android.package.split(".").at(-1);
+  const kotlin = fs.readFileSync(
+    path.join(__dirname, "../plugins/calendar/CalendarPackage.kt"),
+    "utf8",
+  );
+  assert.ok(
+    kotlin.includes('endsWith(".' + suffix + '") -> "' + config.scheme + '"'),
+  );
+});
+
+test("Vyhledané jméno se zachová na všech společných svátcích i vedle jiné uložené události", async () => {
+  const { data, show, close, click, input } = harness();
+  const day = cal
+    .search("Eva", cal.dateOf(new Date()))
+    .find((x) => x.name === "Eva");
+  data.raw = JSON.stringify([
+    {
+      ...day,
+      id: "birthday",
+      kind: "Narozeniny",
+      label: "Klára",
+      time: "09:00",
+      annual: true,
+      lead: 0,
+    },
+  ]);
+  await show();
+  try {
+    let count = 0;
+    for (const month of cal.days)
+      for (const ns of month)
+        for (const name of ns.slice(1)) {
+          await input(name);
+          await click(name);
+          await click("Vytvořit přání");
+          assert.equal(data.route.params.recipient, name);
+          count++;
+        }
+    assert.equal(count, 23);
+    await click("Adam");
+    await click("Vytvořit přání");
+    assert.equal(data.route.params.recipient, "Adam");
+    await click("Klára");
+    await click("Vytvořit přání");
+    assert.equal(data.route.params.recipient, "Klára");
+  } finally {
+    await close();
+  }
+});
+test("Předstih nesmí odsunout zítřejší událost na další rok", async (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: new Date(2026, 11, 30, 15, 0).getTime(),
+  });
+  const { data, show, close, click, has } = harness();
+  data.params.on = "2026-12-31";
+  await show();
+  try {
+    await click("Připomenout");
+    await click("3 dny předem");
+    assert.ok(has("už uplynul"));
+    assert.equal(data.raw, "[]");
+    await click("Připomenout v den akce v 09:00");
+    await click("Uložit připomínku");
+    const [saved] = JSON.parse(data.raw);
+    assert.deepEqual(
+      [saved.y, saved.m, saved.d, saved.lead],
+      [2026, 12, 31, 0],
+    );
+  } finally {
+    await close();
+  }
+});
+test("Termín události a čas upozornění se počítají zvlášť, včetně 29. února", () => {
+  const now = new Date(2026, 11, 31, 10);
+  for (const annual of [true, false]) {
+    const r = { annual, y: 2027, m: 1, d: 1, time: "09:00", lead: 3 };
+    assert.deepEqual(cal.eventDay(r, now), { y: 2027, m: 1, d: 1 });
+    assert.equal(cal.pendingAlert(r, now), undefined);
+    assert.equal(cal.pendingAlert({ ...r, lead: 0 }, now).y, 2027);
+  }
+  assert.equal(
+    cal.eventDay({ annual: true, y: 2024, m: 2, d: 29 }, now).y,
+    2028,
+  );
+});
+test("Další dnešní oslavenci mají na domovské obrazovce vlastní přání", async () => {
+  const { data, show, close, click, has } = harness("HomeScreen");
+  data.raw = JSON.stringify(
+    ["Bára", "Karel", "Klára"].map((label, id) => ({
+      ...cal.dateOf(new Date()),
+      id: String(id),
+      label,
+      kind: "Narozeniny",
+      annual: true,
+      lead: 0,
+      time: "09:00",
+    })),
+  );
+  await show();
+  try {
+    assert.ok(has("Bára") && has("Karel") && has("Klára"));
+    await click("Karel");
+    assert.equal(data.route.params.recipient, "Karel");
+    await click("Klára");
+    assert.equal(data.route.params.recipient, "Klára");
+  } finally {
+    await close();
+  }
+});
+test("Nová připomínka z domova, svátek přes jméno a doplnění data", async (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: new Date(2026, 11, 31, 10, 0).getTime(),
+  });
+  const { data, show, close, click, input, has } = harness();
+  data.params = { add: "1" };
+  await show();
+  try {
+    assert.ok(has("Co si chceš připomenout?"));
+    await click("Svátek");
+    await input("Běl");
+    await click("Běla");
+    await click("Den předem");
+    await click("Uložit připomínku");
+    const [r] = JSON.parse(data.raw);
+    assert.deepEqual(
+      [r.label, r.y, r.m, r.d, r.lead],
+      ["Běla", 2027, 1, 21, 1],
+    );
+  } finally {
+    await close();
+  }
 });

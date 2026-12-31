@@ -13,7 +13,8 @@ if exist android (
 call node_modules\.bin\expo.cmd prebuild --no-install --platform android || exit /b 1
 set "NODE_ENV=production"
 pushd android
-call gradlew.bat :app:assembleRelease -PreactNativeArchitectures=arm64-v8a -PnewArchEnabled=false
+call gradlew.bat :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86,x86_64 -PnewArchEnabled=false
 if errorlevel 1 exit /b 1
 popd
+node verify-apk.cjs "android\app\build\outputs\apk\release\app-release.apk" || exit /b 1
 copy /y "android\app\build\outputs\apk\release\app-release.apk" "Melody4U-Test.apk"

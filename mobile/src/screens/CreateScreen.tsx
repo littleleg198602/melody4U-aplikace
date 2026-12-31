@@ -330,7 +330,23 @@ export default function CreateScreen() {
       )}
       {step === "voice" && (
         <>
-          <Text style={styles.title}>Nahraj vzkaz</Text>
+          <Text style={styles.title}>
+            {selected && !voice ? "Hudba je připravená" : "Nahraj vzkaz"}
+          </Text>
+          {selected && !recording && (
+            <View style={styles.panel}>
+              <Text style={styles.reviewLabel}>Vybraná skladba</Text>
+              <Text style={styles.reviewValue}>
+                {selected.title || selected.key}
+              </Text>
+              <PrimaryButton
+                title="Změnit skladbu"
+                mode="ghost"
+                disabled={disabled}
+                onPress={() => go("music")}
+              />
+            </View>
+          )}
           <Image
             source={require("../../assets/wave.jpg")}
             resizeMode="cover"
@@ -379,11 +395,11 @@ export default function CreateScreen() {
             </>
           )}
           <PrimaryButton
-            title="Vybrat hudbu  →"
+            title={selected ? "Přejít na náhled  →" : "Vybrat hudbu  →"}
             disabled={disabled || recording || !voice}
             onPress={() => go(selected ? "finish" : "music")}
           />
-          {!voice && !recording && (
+          {!selected && !voice && !recording && (
             <PrimaryButton
               title="Nejdřív vybrat hudbu"
               mode="ghost"
@@ -548,9 +564,42 @@ export default function CreateScreen() {
           <View style={styles.panel}>
             <Text style={styles.reviewLabel}>Hlas</Text>
             <Text style={styles.reviewValue}>{voice?.voiceName}</Text>
+            {voice && (
+              <PrimaryButton
+                mode="ghost"
+                title={
+                  audio.active === "voice" ? "Zastavit hlas" : "Přehrát vzkaz"
+                }
+                disabled={disabled}
+                onPress={() => audio.toggle("voice", voice.voiceUri)}
+              />
+            )}
             <Text style={styles.reviewLabel}>Hudba</Text>
             <Text style={styles.reviewValue}>
               {selected?.title || selected?.key}
+            </Text>
+            {selected && (
+              <PrimaryButton
+                mode="ghost"
+                title={
+                  audio.active === "preview"
+                    ? "Zastavit ukázku"
+                    : "Přehrát ukázku skladby"
+                }
+                disabled={disabled}
+                onPress={() =>
+                  audio.toggle(
+                    "preview",
+                    toAbsoluteApiUrl(
+                      selected.previewUrl ||
+                        "/api/media/" + encodeURIComponent(selected.key),
+                    ),
+                  )
+                }
+              />
+            )}
+            <Text style={styles.helper}>
+              Hlas a hudbu spojíme po potvrzení přání.
             </Text>
           </View>
           <Text style={styles.helper}>
@@ -668,6 +717,9 @@ export default function CreateScreen() {
             mode="ghost"
             disabled={disabled}
             onPress={() => {
+              setRecipient("");
+              setOnlyFavorites(false);
+              setTime(0);
               setQR(false);
               setVoice(undefined);
               setSelected(undefined);
