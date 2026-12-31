@@ -12,13 +12,15 @@ function addPackage(src) {
 }
 function copySources(root) {
   const dest = path.join(root, 'app/src/main/java/com/melody4u/calendar');
+  for (const dir of ['jniLibs','assets']) fs.cpSync(path.join(__dirname, 'audio',dir),path.join(root,'app/src/main',dir),{recursive:true});
   fs.mkdirSync(dest, { recursive: true });
-  for (const f of ['CalendarPackage.kt', 'ReminderClock.kt'])
+  for (const f of ['CalendarPackage.kt', 'ReminderClock.kt', 'PhoneMix.java', 'AudioEngine.java'])
     fs.copyFileSync(path.join(__dirname, f), path.join(dest, f));
 }
 function manifest(m) {
   const perms = (m['uses-permission'] ||= []);
   for (const p of [
+    'android.permission.ACCESS_NETWORK_STATE',
     'android.permission.POST_NOTIFICATIONS',
     'android.permission.RECEIVE_BOOT_COMPLETED',
   ])

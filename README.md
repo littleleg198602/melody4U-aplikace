@@ -1,21 +1,17 @@
-# Melody4U 1.2.1 pro Android
+# Melody4U 1.3.0 pro Android
 
-Testovací aktualizace pro instalaci přes verzi 1.2.0. Aplikace se v telefonu jmenuje **Melody4U 1.2 Test** a má kód verze 5. Data z oddělené verze 1.1.0 se nepřenášejí. Před instalací aktualizace nemaž aplikaci ani její data.
+Testovací aktualizace pro 1.2.0 a 1.2.1 se stejným ID a kódem verze 6. Instaluj přes stávající testovací aplikaci, aby v zařízení zůstaly události a oblíbené skladby.
 
-## Co se změnilo
+## První použití
 
-- Pokud už vybraný čas upozornění uplynul, editor nabídne čas v den oslavy. Datum události a čas upozornění počítá samostatně.
-- Při společných jmeninách se do přání přenese vybrané jméno. Výběr lze změnit i přímo v kartě dne.
-- Na úvodní obrazovce najdeš všechny dnešní uložené události. U každé můžeš rovnou vytvořit přání.
-- Nová připomínka začíná výběrem příležitosti. Při zadání jména v editoru svátku lze vybrat odpovídající datum.
-- Pokud začneš hudbou, uvidíš vybranou skladbu a po přidání hlasu můžeš přejít na náhled. Obě stopy lze zkontrolovat zvlášť. Mix vzniká až po potvrzení na serveru.
-- Další přání vymaže předchozího příjemce a rozpracovaný výběr na obrazovce tvorby.
-- Sestavení zahrnuje čtyři architektury. Kontrola APK zachytí chybějící knihovny Expo a React Native Screens.
+1. Připoj se k neměřené Wi-Fi. Otevři Vytvořit → Nejdřív vybrat hudbu. Katalog 87 titulů je součástí APK. Přehráním jednotlivé skladby ji uložíš. Pro celou knihovnu zvol Stáhnout vše přes Wi-Fi a zapnout aktualizace. Nech aplikaci otevřenou, dokud počítadlo neukáže všechny skladby. Stahování může zabrat stovky MB.
+2. V režimu Letadlo vyber Jen offline, vyber skladbu a nahraj hlas. V náhledu nastav hudbu pod hlasem na 15, 30 nebo 50 % a začátek hlasu na 0, 3 nebo 5 sekund. Smíchat a poslechnout vytvoří v telefonu stereo MP3. Pokud se vzkaz nevejde, aplikace nabídne změnu skladby nebo času.
+3. Pro sdílení se připoj k internetu. Vytvořit přání za 0 Kč odešle hotovou MP3. Věnování je součástí zprávy. Odkaz můžeš sdílet, kopírovat nebo zobrazit jako QR.
+4. [Nové mobilní API](https://github.com/littleleg198602/melody4u-api/tree/release/1.3.0) podporuje 24 hodin od prvního spuštění přehrávání přes odkaz. Příjemce má na první spuštění 7 dnů. Starší server může nabídnout odkaz na 24 hodin od vytvoření po zvláštním potvrzení. Lokální náhled nic nespouští.
 
-## Sestavení a kontrola
+## Technické poznámky
 
-[Postup pro Android](mobile/README.md) · [Prototyp](Melody4U_Prototyp.pptx) · [Historie verze 1.2.0](README-1.2.0.md)
-
-V adresáři `mobile` spusť na Windows `build-test.cmd`. Testy lze spustit samostatně pomocí `npm ci`, `npm run typecheck` a `npm test`. Obsah sestaveného balíčku ověříš příkazem `node verify-apk.cjs Melody4U-Test.apk`. Skript kontroluje přítomnost nativních knihoven. Podpis a běh na zařízení se ověřují samostatně.
-
-Větev zachovává archivní soubory v adresáři `downloads` i starší workflow. APK 1.1.0 v archivu patří k původní verzi.
+- Aktivovaná synchronizace kontroluje katalog při otevření a návratu do aplikace po 15 minutách. Ruční kontrola je dostupná kdykoli. S novým API využívá revision a velikost souboru. Staré API rozpozná nové názvy, výměnu obsahu pod stejným klíčem nemusí odhalit.
+- Zdrojové MP3 se při sestavení nestahují. Skladby jsou v privátním úložišti aplikace. Odinstalování nebo vymazání dat odstraní místní data včetně hudby.
+- Nativní mixér vyžaduje sestavení pro Android. Zpracovává zvuk po blocích pomocí MediaCodec a LAME 3.100. Podporuje mono a stereo, PCM 16 bitů, do 20 minut. Expo Go a iOS tento mixér neobsahují.
+- [Sestavení a kontrola](mobile/README.md) · [Předchozí stav](README-1.2.1.md) · [Prototyp](Melody4U_Prototyp.pptx). Ve složce downloads jsou archivní verze.

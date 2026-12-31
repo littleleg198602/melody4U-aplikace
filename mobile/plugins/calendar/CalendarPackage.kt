@@ -13,7 +13,7 @@ import java.util.Calendar
 import java.util.Locale
 
 class CalendarPackage : ReactPackage {
-    override fun createNativeModules(ctx: ReactApplicationContext) = listOf<NativeModule>(CalendarModule(ctx))
+    override fun createNativeModules(ctx: ReactApplicationContext) = listOf<NativeModule>(CalendarModule(ctx), PhoneMix(ctx))
     override fun createViewManagers(ctx: ReactApplicationContext) = emptyList<ViewManager<*, *>>()
 }
 

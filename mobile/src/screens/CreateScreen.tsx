@@ -26,12 +26,16 @@ import {
 import QRCode from "@/components/QRCode";
 import PrimaryButton from "@/components/PrimaryButton";
 import ScreenContainer from "@/components/ScreenContainer";
+import { publishMix } from "@/services/api";
 import {
-  fetchLibraryWithCache,
-  getCachedLibrary,
-  submitRenderRequest,
-} from "@/services/api";
-import { toAbsoluteApiUrl } from "@/services/config";
+  watchMusic,
+  libraryState,
+  syncMusic,
+  localTrack,
+  musicError,
+  mixLocal,
+  removeMix,
+} from "@/services/offline";
 import { usePlayer } from "@/services/usePlayer";
 import { colors } from "@/theme/colors";
 import type { CreateFlowStep, RenderRequestPayload } from "@/types/create";
@@ -68,11 +72,27 @@ export default function CreateScreen() {
   const mounted = useRef(false);
   const guard = useRef(false);
   const [time, setTime] = useState(0);
-  const [tracks, setTracks] = useState<LibraryTrack[]>([]);
+  const [selected, setSelected] = useState<LibraryTrack>();
+  const [library, setLibrary] = useState(libraryState);
+  const { tracks } = library;
+  const [gain, setGain] = useState(30);
+  const [delay, setDelay] = useState(0);
+  const [legacy, setLegacy] = useState(false);
+  const [localOnly, setLocalOnly] = useState(false);
+  const mix = useRef<{ id: string; uri: string } | undefined>(undefined);
+  const [preview, setPreview] = useState("");
+  const mixId = JSON.stringify([voice?.voiceUri, selected?.key, gain, delay]);
+  useEffect(() => {
+    setPreview("");
+    setLegacy(false);
+    if (mix.current) {
+      removeMix(mix.current.uri);
+      mix.current = undefined;
+    }
+  }, [mixId]);
   const [query, setQuery] = useState("");
   const [count, setCount] = useState(8);
-  const [loading, setLoading] = useState(false);
-  const [selected, setSelected] = useState<LibraryTrack>();
+
   const [busy, setBusy] = useState("");
   const [link, setLink] = useState("");
   const [message, setMessage] = useState("");
@@ -91,7 +111,7 @@ export default function CreateScreen() {
           setStep(d.track ? "finish" : "voice");
         } else if (mounted.current) setError("Koncept již není dostupný.");
       });
-    void loadLibrary();
+    const unwatch = watchMusic(setLibrary);
     void readPersonal().then((x) => {
       if (mounted.current) setFavorites(x.favorites);
     });
@@ -101,6 +121,8 @@ export default function CreateScreen() {
     });
     return () => {
       mounted.current = false;
+      unwatch();
+      if (mix.current) removeMix(mix.current.uri);
       sub.remove();
       const item = rec.current;
       rec.current = null;
@@ -112,30 +134,38 @@ export default function CreateScreen() {
     };
   }, []);
 
-  async function loadLibrary() {
-    setLoading(true);
-    try {
-      const cached = await getCachedLibrary();
-      if (cached.length && mounted.current) setTracks(cached);
-      const { fresh } = await fetchLibraryWithCache();
-      if (mounted.current) {
-        setTracks(fresh);
-        setSelected((old) => fresh.find((t) => t.key === old?.key) || old);
-      }
-    } catch {
-      /* An empty list shows a retry button in the music step. */
-    } finally {
-      if (mounted.current) setLoading(false);
+  function playTrack(t: LibraryTrack, id: string) {
+    return run(
+      "Připravuji poslech…",
+      async () => {
+        const uri = await localTrack(t);
+        if (mounted.current) await audio.toggle(id, uri);
+      },
+      "Skladbu nelze přehrát. Zkontroluj Wi-Fi.",
+    );
+  }
+  async function prepare() {
+    if (!voice || !selected) throw Error("missing");
+    if (mix.current?.id === mixId) return mix.current.uri;
+    setBusy("Míchám přání v telefonu…");
+    const uri = await mixLocal(voice.voiceUri, selected, gain, delay);
+    if (!mounted.current) {
+      removeMix(uri);
+      throw Error("closed");
     }
+    mix.current = { id: mixId, uri };
+    setPreview(uri);
+    return uri;
   }
   const filtered = useMemo(
     () =>
       tracks.filter(
         (t) =>
+          (!localOnly || library.ready.has(t.key)) &&
           (!onlyFavorites || favorites.some((f) => f.key === t.key)) &&
           fold((t.title || "") + " " + t.key).includes(fold(query.trim())),
       ),
-    [tracks, query, onlyFavorites, favorites],
+    [tracks, query, onlyFavorites, favorites, localOnly, library.ready],
   );
 
   function go(next: CreateFlowStep) {
@@ -153,11 +183,12 @@ export default function CreateScreen() {
     try {
       await fn();
     } catch (err) {
-      setError(
-        err instanceof Error && err.message === "music_too_short"
-          ? "Hudba je kratší než vzkaz. Vrať se na hudbu a vyber delší skladbu, aby nechyběl konec přání."
-          : failure,
-      );
+      if ((err as Error)?.message === "legacy") {
+        setLegacy(true);
+        setError(
+          "Server zatím nabízí starší odkaz na 24 hodin od vytvoření. Nic se neodeslalo. Můžeš ho zvolit níže nebo to zkusit později.",
+        );
+      } else setError(musicError(err) || failure);
     } finally {
       guard.current = false;
       setBusy("");
@@ -258,16 +289,16 @@ export default function CreateScreen() {
       "Soubor se nepodařilo otevřít. Vyber jinou nahrávku.",
     );
   }
-  function submit() {
+  function submit(old = false) {
     if (!selected || !voice || recording || link) return;
     return run(
       "Připravuji přání…",
       async () => {
         await audio.stop();
-        const result = await submitRenderRequest(
-          { ...voice, selectedTrack: selected },
-          setBusy,
-        );
+        const uri = await prepare();
+        setBusy("Připravuji odkaz…");
+        const result = await publishMix(uri, old);
+        setLegacy(old);
         setLink(result.shareLink);
         go("result");
         if (voice.voiceUri.includes("/m4u-draft-"))
@@ -417,6 +448,50 @@ export default function CreateScreen() {
       {step === "music" && (
         <>
           <Text style={styles.title}>Hudební knihovna</Text>
+          <View style={styles.panel}>
+            <View style={[styles.line, { justifyContent: "space-between" }]}>
+              <Text style={styles.trackTitle}>
+                V telefonu ·{" "}
+                {tracks.filter((t) => library.ready.has(t.key)).length} z{" "}
+                {tracks.length}
+              </Text>
+              <Pressable hitSlop={8} onPress={() => setLocalOnly(!localOnly)}>
+                <Text style={styles.link}>
+                  {localOnly ? "Zobrazit vše" : "Jen offline"}
+                </Text>
+              </Pressable>
+            </View>
+            <Text style={styles.helper}>
+              {library.status ||
+                (library.enabled
+                  ? "Automatická aktualizace přes Wi-Fi"
+                  : "Přehráním uložíš jednu skladbu. Celá knihovna může zabrat stovky MB.")}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => syncMusic(library.running ? "pause" : "start")}
+            >
+              <Text
+                style={[
+                  styles.trackTitle,
+                  { color: colors.accent, paddingVertical: 6 },
+                ]}
+              >
+                {library.running
+                  ? "Pozastavit po skladbě"
+                  : library.enabled
+                    ? "Aktualizovat přes Wi-Fi"
+                    : "Stáhnout vše přes Wi-Fi a zapnout aktualizace"}
+              </Text>
+            </Pressable>
+            {library.enabled && !library.running && (
+              <Pressable onPress={() => syncMusic("pause")}>
+                <Text style={styles.trackMeta}>
+                  Vypnout automatické stahování
+                </Text>
+              </Pressable>
+            )}
+          </View>
           <TextInput
             value={query}
             onChangeText={(q) => {
@@ -442,21 +517,9 @@ export default function CreateScreen() {
           )}
           <PrimaryButton
             title={voice ? "Zkontrolovat přání  →" : "Pokračovat k nahrávání"}
-            disabled={!selected}
+            disabled={!selected || disabled}
             onPress={() => go(voice ? "finish" : "voice")}
           />
-          {loading && !tracks.length && (
-            <Text style={styles.helper}>
-              Načítám hudbu… První připojení může chvíli trvat.
-            </Text>
-          )}
-          {!loading && !tracks.length && (
-            <PrimaryButton
-              title="Načíst knihovnu znovu"
-              onPress={loadLibrary}
-              mode="ghost"
-            />
-          )}
           {!!tracks.length && !filtered.length && (
             <Text style={styles.helper}>
               Nic jsme nenašli. Zkus jiná slova.
@@ -481,15 +544,8 @@ export default function CreateScreen() {
                     (playing ? "Zastavit " : "Poslechnout ") + title
                   }
                   style={styles.listen}
-                  onPress={() =>
-                    audio.toggle(
-                      t.key,
-                      toAbsoluteApiUrl(
-                        t.previewUrl ||
-                          "/api/media/" + encodeURIComponent(t.key),
-                      ),
-                    )
-                  }
+                  disabled={disabled}
+                  onPress={() => playTrack(t, t.key)}
                 >
                   {playing && audio.loading ? (
                     <ActivityIndicator color={colors.accent} />
@@ -501,6 +557,7 @@ export default function CreateScreen() {
                   accessibilityRole="radio"
                   accessibilityState={{ checked: chosen }}
                   style={{ flex: 1, paddingVertical: 6 }}
+                  disabled={disabled}
                   onPress={() => {
                     if (!playing) void audio.stop();
                     setSelected(t);
@@ -509,6 +566,7 @@ export default function CreateScreen() {
                   <Text style={styles.trackTitle}>{title}</Text>
                   <Text style={styles.trackMeta}>
                     {chosen ? "✓ Vybráno" : "Vybrat skladbu"}
+                    {library.ready.has(t.key) ? " · Offline" : " · Wi-Fi"}
                     {t.durationSec
                       ? " · " +
                         Math.floor(t.durationSec / 60) +
@@ -548,11 +606,13 @@ export default function CreateScreen() {
           {!!selected && (
             <PrimaryButton
               title={voice ? "Zkontrolovat přání  →" : "Pokračovat k nahrávání"}
+              disabled={disabled}
               onPress={() => go(voice ? "finish" : "voice")}
             />
           )}
           <PrimaryButton
             title="Zpět na hlas"
+            disabled={disabled}
             mode="ghost"
             onPress={() => go("voice")}
           />
@@ -592,19 +652,71 @@ export default function CreateScreen() {
                     : "Přehrát ukázku skladby"
                 }
                 disabled={disabled}
-                onPress={() =>
-                  audio.toggle(
-                    "preview",
-                    toAbsoluteApiUrl(
-                      selected.previewUrl ||
-                        "/api/media/" + encodeURIComponent(selected.key),
-                    ),
-                  )
-                }
+                onPress={() => playTrack(selected, "preview")}
               />
             )}
-            <Text style={styles.helper}>
-              Hlas a hudbu spojíme po potvrzení přání.
+            {(["Hudba pod hlasem", "Začátek hlasu"] as const).map((text, i) => (
+              <View key={text} style={{ gap: 8 }}>
+                <Text style={styles.reviewLabel}>{text}</Text>
+                <View style={styles.line}>
+                  {(i ? [0, 3, 5] : [15, 30, 50]).map((x) => {
+                    const active = (i ? delay : gain) === x;
+                    return (
+                      <Pressable
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: active }}
+                        disabled={disabled}
+                        key={x}
+                        onPress={() => {
+                          void audio.stop();
+                          (i ? setDelay : setGain)(x);
+                        }}
+                        style={[
+                          styles.stepPill,
+                          { flex: 1, paddingVertical: 10 },
+                          active && styles.stepPillActive,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.stepPillText,
+                            { textAlign: "center" },
+                            active && styles.stepPillTextActive,
+                          ]}
+                        >
+                          {x}
+                          {i ? " s" : " %"}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ))}
+            <PrimaryButton
+              title={
+                audio.active === "mix"
+                  ? "Zastavit přání"
+                  : preview
+                    ? "Přehrát hotový mix"
+                    : "Smíchat a poslechnout"
+              }
+              disabled={disabled}
+              onPress={() =>
+                run(
+                  "Připravuji náhled…",
+                  async () => {
+                    if (audio.active === "mix") return audio.stop();
+                    await audio.stop();
+                    const uri = await prepare();
+                    await audio.toggle("mix", uri);
+                  },
+                  "Mix se nezdařil. Zkontroluj skladbu a nahrávku.",
+                )
+              }
+            />
+            <Text style={styles.trackMeta}>
+              Mix vznikne v telefonu. Poslech tady nespustí časový limit.
             </Text>
           </View>
           <Text style={styles.helper}>
@@ -622,14 +734,25 @@ export default function CreateScreen() {
             placeholderTextColor={colors.textMuted}
           />
           <Text style={styles.helper}>
-            Po potvrzení odešleme hlas na server Melody4U. Přání půjde
-            poslouchat 24 hodin od vytvoření odkazu.
+            Pro odkaz odešleme jen hotovou MP3. První přehrání musí proběhnout
+            do 7 dnů. Pak přání platí 24 hodin.
           </Text>
+          {legacy && (
+            <PrimaryButton
+              title="Starší odkaz · 24 h od vytvoření"
+              disabled={disabled}
+              onPress={() => submit(true)}
+            />
+          )}
           <PrimaryButton
-            title={busy || "Vytvořit přání za 0 Kč"}
-            onPress={submit}
+            title={
+              busy ||
+              (legacy ? "Znovu ověřit nový odkaz" : "Vytvořit přání za 0 Kč")
+            }
+            onPress={() => submit()}
             disabled={disabled || !voice || !selected}
           />
+          {error && <Text style={styles.alert}>{error}</Text>}
           <PrimaryButton
             title="Zpět na hudbu"
             mode="ghost"
@@ -665,7 +788,9 @@ export default function CreateScreen() {
         <>
           <Text style={styles.title}>Přání je hotové!</Text>
           <Text style={styles.helper}>
-            Pošli ho někomu blízkému. Odkaz platí 24 hodin od vytvoření.
+            {legacy
+              ? "Odkaz platí 24 hodin od vytvoření."
+              : "Spusťte přání do 7 dnů. Od prvního přehrání přes odkaz poběží 24 hodin, i když ho spustíš ty."}
           </Text>
           <View style={styles.panel}>
             <Text selectable style={styles.reviewValue}>

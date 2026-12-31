@@ -4,6 +4,7 @@ export type LibraryTrack = {
   previewUrl?: string;
   durationSec?: number;
   size?: number;
+  revision?: string;
 };
 
 export type ShareState = {

@@ -3,7 +3,7 @@ module.exports = ({ config }) => {
   if (process.env.M4U_PREVIEW !== '1') return config;
   return {
     ...config,
-    name: 'Melody4U 1.2 Test',
+    name: 'Melody4U 1.3 Test',
     scheme: 'melody4u12test',
     newArchEnabled: false,
     androidStatusBar: {backgroundColor: '#180528', barStyle: 'light-content'},

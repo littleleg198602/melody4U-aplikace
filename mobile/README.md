@@ -1,6 +1,6 @@
-> [Přehled oprav 1.2.1](../README.md) · [Původní návrh 1.2.0](../README-1.2.0.md)
+> [Přehled oprav 1.3.0](../README.md) · [Původní návrh 1.2.0](../README-1.2.0.md)
 
-# Melody4U 1.2.1 pro Android
+# Melody4U 1.3.0 pro Android
 
 Mobilní klient pro Android a iOS vychází z adresáře mobile v [samostatném repozitáři](https://github.com/littleleg198602/melody4U-aplikace/tree/ce927ed3ab6c71743e54020c221b78cdea5afd55/mobile). Aplikace běží na Expo SDK 53, React Native 0.79.6 a TypeScriptu. Adresář mobile ve webovém repozitáři má odlišné routování. Patch je určen pouze pro výše uvedený samostatný repozitář.
 
@@ -21,13 +21,7 @@ Jde o výběr běžných českých jmenin. Vydavatelé se liší v alternativní
 
 ## Použití
 
-1. Vytvoř přání zdarma. Povol mikrofon nebo vyber zvukový soubor.
-2. Zkontroluj si hlas. Klepni na přehrání u skladby a výběr potvrď klepnutím na její název.
-3. Přidej volitelné věnování. Zobrazí se v odesílané zprávě. Kopie samotného odkazu věnování neobsahuje.
-4. Klepnutím na Vytvořit přání za 0 Kč odešleš záznam na server. Vyčkej na výsledek a použij systémovou nabídku sdílení nebo kopírování odkazu. Příjemce může poslouchat v prohlížeči.
-5. Odkaz vytvoř až před odesláním. Platnost 24 hodin začíná vytvořením odkazu. Vytvořené odkazy lze najít v Nastavení → Moje přání.
-
-Provozní API se používá i v testovacím sestavení. Pro první zkoušku použij krátkou neosobní větu. Výchozí server lze při vývoji změnit proměnnou EXPO_PUBLIC_API_BASE bez koncového lomítka. Serverové klíče do mobilního klienta nepatří. Web pro příjemce a veřejné ukázky mají pevnou adresu melody4u.com. Pro test s odlišným backendem je proto potřeba použít odpovídající web pro příjemce.
+Postup je v [přehledu 1.3.0](../README.md). Pro vývoj lze nastavit EXPO_PUBLIC_API_BASE bez koncového lomítka. Výchozí testovací sestavení míří na provozní API, používej neosobní testovací zvuk.
 
 ## Místní ověření
 
@@ -44,13 +38,12 @@ Testy simulují nativní funkce, úložiště i server. Bez proměnné M4U_FIXTU
 
 ## Testovací instalace pro Android
 
-Pro Android 7.0 a novější na ARM64, ARMv7, x86 a x86-64. Název Melody4U 1.2 Test, ID com.melody4u.mobile.preview12. Samostatná instalace bez přenosu dat z 1.1.0. Testovací podpis je oddělený od distribuce přes obchod. K používání sestavené APK nepotřebuješ Expo Go ani kabel. Aplikace potřebuje internet pro přehrávání ukázek, načtení knihovny a tvorbu přání.
+Pro Android 7.0 a novější na ARM64, ARMv7, x86 a x86-64. Název Melody4U 1.3 Test, ID com.melody4u.mobile.preview12. Samostatná instalace bez přenosu dat z 1.1.0. Testovací podpis je oddělený od distribuce přes obchod. K používání sestavené APK nepotřebuješ Expo Go ani kabel. Internet potřebuješ pro první stažení, aktualizace, veřejné ukázky a online sdílení.
 
 Pro nový místní build na Windows je součástí build-test.cmd. Spouštěj jej z čerstvě rozbalené kopie s JDK 17, Android SDK 35, Build Tools 35.0.0, NDK 27.1.12297006 a CMake 3.22.1. Používá standardní Gradle, profil M4U_PREVIEW=1 a testovací klíč Expo. Adresář android z předchozího projektu se automaticky nemaže. Pro vlastní distribuci je potřeba vlastní podpis. Při použití jiného testovacího klíče Android nepovolí přepsání dříve podepsané testovací instalace.
 
-## Rozsah a omezení
+## Nativní knihovny
 
-- Opravené načtení knihovny, ukázky, náhledy, ošetření mikrofonu, sdílení a obsluha zámku.
-- Aplikace používá existující upload, mix a sdílení Free. Když server vrátí obě délky a hudba je kratší než hlas, klient před sdílením zastaví postup. Samotné zpracování na serveru už v tu chvíli proběhlo.
-- Vlastní přehrání příjemce běží po potvrzení na obrazovce pro příjemce. Odeslání odkazu přehrávání nespouští.
-- Standard a VIP zůstávají v přípravě. Kód webu, Stripe a backend zůstaly beze změny. Koncový test fyzického telefonu a odeslání skutečné nahrávky nebyly provedeny.
+Adresář plugins/calendar/audio obsahuje soubory pro čtyři architektury. Plugin kopíruje jniLibs a assets do android/app/src/main při prebuild. Pro nové sestavení knihoven v Linuxu v tomto adresáři rozbal assets/lame/lame.tgz, zpřístupni NDK přes adresář android-ndk-r27b a spusť bash compile.sh a bash jni.sh. Zkontroluj všechny čtyři architektury a překopíruj obsah built do jniLibs před prebuild. Používáme [LAME](https://lame.sourceforge.io/) 3.100 s dynamickým propojením. Úplná licence, zdroje a informace o úpravách jsou v assets/lame i uvnitř APK.
+
+Pro lokální kontrolu v zařízení nejprve ověř katalog v režimu Letadlo, poté synchronizaci na Wi-Fi, mix po opětovném vypnutí sítě a nakonec sdílení. Ověř kompatibilitu při přechodu přes 1.2.1. Testovací podpis neslouží k veřejné distribuci.

@@ -30,10 +30,21 @@ function setup({
     plays = [],
     shared = [],
     copied = [];
+  const downloads = [],
+    mixes = [],
+    files = new Set();
+  const native = {
+    wifi: async () => true,
+    mix: async (...a) => {
+      mixes.push(a);
+      return "file:///cache/greeting-1.mp3";
+    },
+  };
   const handlers = {
+    "/api/mobile/greetings": { policy: "first-play-v1", id: "abc" },
     "/api/library": media,
     "/api/upload": { ok: true, key: "voice" },
-    "/api/render": { ok: true, outKey: "out/a.mp3" },
+
     "/api/share": { ok: true, created: { id: "abc" } },
     "/api/p/abc": { ok: true, remaining: null, locked },
     "/api/p/abc/consume": { ok: true, ticketUrl: "/api/media/out%2Fa.mp3" },
@@ -72,6 +83,7 @@ function setup({
     }
   }
   const mocks = {
+    "@/services/seed.json": example.tracks,
     "expo-av": {
       Audio: {
         Sound,
@@ -99,11 +111,30 @@ function setup({
       },
     },
     "expo-file-system": {
-      readAsStringAsync: async () => "[]",
+      documentDirectory: "file:///docs/",
+      cacheDirectory: "file:///cache/",
+      getFreeDiskStorageAsync: async () => 1e9,
+      makeDirectoryAsync: async () => {},
+      readDirectoryAsync: async () => [],
+      downloadAsync: async (url, path) => {
+        downloads.push(url);
+        files.add(path);
+        return { status: 200 };
+      },
+      moveAsync: async ({ from, to }) => {
+        files.delete(from);
+        files.add(to);
+      },
+      deleteAsync: async (path) => files.delete(path),
+      getInfoAsync: async (path) => ({ exists: files.has(path), size: 1024 }),
+      EncodingType: { Base64: "base64" },
+      readAsStringAsync: async (path) =>
+        path.endsWith(".part") ? "//sw" : "[]",
       writeAsStringAsync: async () => {},
     },
     "react-native-safe-area-context": { SafeAreaView: "safe" },
     "react-native": {
+      NativeModules: { PhoneMix: native },
       ActivityIndicator: "spinner",
       Image: "image",
       Linking: { openURL: async () => {} },
@@ -175,6 +206,11 @@ function setup({
         .findAllByType("text")
         .some((t) => t.children.join("").includes(x)),
     api: local("@/services/api"),
+    offline: local("@/services/offline"),
+    downloads,
+    mixes,
+    native,
+    files,
     handlers,
     show,
     close,
@@ -221,19 +257,18 @@ test("Soubor, poslech, hledání, věnování, zpráva a kopie bez consume", asy
   await c.click("Kopírovat");
   assert.deepEqual(
     c.calls.map((x) => x[0]),
-    ["/api/library", "/api/upload", "/api/render", "/api/share"],
+    ["/api/mobile/greetings", "/api/mobile/greetings"],
   );
-  assert.equal(c.calls[1][1].file.name, "a.wav");
-  assert.equal(c.calls[1][1].file.type, "audio/wav");
-  assert.deepEqual(JSON.parse(c.calls[2][1]), {
-    voiceKey: "voice",
-    musicKey: "library/a.mp3",
+  assert.equal(c.calls[0][1], undefined);
+  assert.deepEqual(c.calls[1][1].file, {
+    uri: "file:///cache/greeting-1.mp3",
+    type: "audio/mpeg",
+    name: "greeting.mp3",
   });
-  assert.deepEqual(JSON.parse(c.calls[3][1]), {
-    outKey: "out/a.mp3",
-    tier: "free",
-  });
-  assert.deepEqual(c.copied, ["https://melody4u.com/#/p/abc"]);
+  assert.equal(c.mixes[0][0], "file:///a.wav");
+  assert.ok(c.mixes[0][1].startsWith("file:///docs/"));
+  assert.equal(c.downloads.length, 1);
+  assert.deepEqual(c.copied, ["https://melody4u-api.onrender.com/g/abc"]);
   assert.equal(c.shared[0].message, "Pro tebe\n" + c.copied[0]);
   assert.equal(c.plays.length, 2);
   await c.click("Další přání");
@@ -250,10 +285,13 @@ test("Nahrávání, chyba mixu a opakování bez povinného textu", async () => 
   await c.click("Vybrat hudbu");
   await c.click("Vybrat skladbu");
   await c.click("Zkontrolovat");
-  c.handlers["/api/render"] = { ok: false };
+  const ok = c.native.mix;
+  c.native.mix = async () => {
+    throw Error("mix");
+  };
   await c.click("Vytvořit přání");
-  assert.ok(!c.calls.some((x) => x[0] === "/api/share"));
-  c.handlers["/api/render"] = { ok: true, outKey: "out/a.mp3" };
+  assert.equal(c.calls.length, 0);
+  c.native.mix = ok;
   await c.click("Vytvořit přání");
   assert.ok(c.button("Sdílet přání"));
   await c.close();
@@ -296,22 +334,14 @@ test("Aktivní je pouze Free", () =>
   ));
 test("Příliš krátká hudba nesmí vytvořit odkaz na useknutý vzkaz", async () => {
   const c = setup();
-  c.handlers["/api/render"] = {
-    ok: true,
-    outKey: "out/a.mp3",
-    voiceDurationSec: 8,
-    musicDurationSec: 3,
+  c.native.mix = async () => {
+    throw Error("music_too_short");
   };
   await assert.rejects(
-    c.api.submitRenderRequest({
-      voiceUri: "file:///test.wav",
-      voiceName: "test.wav",
-      voiceMime: "audio/wav",
-      selectedTrack: example.tracks[0],
-    }),
+    c.offline.mixLocal("file:///test.wav", example.tracks[0], 30, 0),
     /music_too_short/,
   );
-  assert.equal(c.calls.length, 2);
+  assert.equal(c.calls.length, 0);
 });
 test("Pomalé načítání nesmí způsobit dvojité odeslání", async () => {
   const c = setup();
@@ -324,7 +354,10 @@ test("Pomalé načítání nesmí způsobit dvojité odeslání", async () => {
   await act(async () => {
     await Promise.all([press(), press()]);
   });
-  assert.equal(c.calls.filter((x) => x[0] === "/api/share").length, 1);
+  assert.equal(
+    c.calls.filter((x) => x[0] === "/api/mobile/greetings" && x[1]).length,
+    1,
+  );
   await c.close();
 });
 
@@ -345,9 +378,69 @@ test("Hudba jako první, návrat k hlasu a kontrola bez dvojího výběru", asyn
   await c.click("Přehrát ukázku skladby");
   assert.equal(c.plays.length, 2);
   await c.click("Vytvořit přání");
-  assert.equal(c.calls.filter((x) => x[0] === "/api/share").length, 1);
+  assert.equal(
+    c.calls.filter((x) => x[0] === "/api/mobile/greetings" && x[1]).length,
+    1,
+  );
   await c.click("Další přání");
   assert.ok(!c.hasText("Eva"));
   assert.ok(!c.hasText("Vybraná skladba"));
   await c.close();
+});
+test("Bez připojení funguje poslech, mix i změna poměru a času, přenos až na pokyn", async () => {
+  const c = setup();
+  await c.offline.localTrack(example.tracks[0]);
+  c.native.wifi = async () => false;
+  await c.show("CreateScreen");
+  await c.click("Vybrat zvukový");
+  await c.click("Vybrat hudbu");
+  await c.click("▶");
+  await c.click("Vybrat skladbu");
+  await c.click("Zkontrolovat");
+  await c.click("Smíchat");
+  await c.click("15 %");
+  await c.click("3 s");
+  await c.click("Smíchat");
+  assert.equal(c.downloads.length, 1);
+  assert.equal(c.mixes.length, 2);
+  assert.deepEqual(c.mixes[1].slice(2), [0.15, 3]);
+  assert.equal(c.calls.length, 0);
+  assert.equal(c.plays.at(-1), "file:///cache/greeting-1.mp3");
+  c.handlers["/api/mobile/greetings"] = { http: 404 };
+  await c.click("Vytvořit přání");
+  assert.equal(c.calls.length, 1);
+  assert.ok(!c.calls[0][1]);
+  await c.click("Starší odkaz");
+  assert.equal(c.calls[1][1].file.name, "greeting.mp3");
+  assert.equal(c.calls[2][0], "/api/share");
+  assert.equal(c.mixes.length, 2);
+  await c.close();
+});
+test("Wi-Fi, souběh, aktualizace stejného klíče a výpadek připojení", async () => {
+  const t = { ...example.tracks[0], revision: "v1", size: 1024 };
+  const c = setup({ media: { tracks: [t] } });
+  await c.offline.syncMusic();
+  assert.equal(c.calls.length, 0);
+  c.native.wifi = async () => false;
+  await c.offline.syncMusic("start");
+  assert.equal(c.downloads.length, 0);
+  c.native.wifi = async () => true;
+  await c.offline.syncMusic("start");
+  await c.offline.syncMusic("start");
+  assert.equal(c.downloads.length, 1);
+  c.handlers["/api/library"] = {
+    tracks: [{ ...t, revision: "v2", size: 4000 }],
+  };
+  await c.offline.syncMusic("start");
+  assert.ok((await c.offline.localTrack(t)).includes("v1"));
+  c.handlers["/api/library"] = { tracks: [{ ...t, revision: "v3" }] };
+  await c.offline.syncMusic("start");
+  assert.equal(c.downloads.length, 3);
+  assert.ok((await c.offline.localTrack(t)).includes("v3"));
+  const u = { key: "library/b.mp3" };
+  await Promise.all([c.offline.localTrack(u), c.offline.localTrack(u)]);
+  assert.equal(c.downloads.length, 4);
+  await c.offline.syncMusic("pause");
+  assert.equal(c.offline.libraryState().enabled, false);
+  await assert.rejects(c.api.publishMix("file:///voice.wav"), /mix_only/);
 });

@@ -763,3 +763,7 @@ Uložení MP3 na FORPSI: /www/assets/*.mp3 (veřejně jako /assets/*.mp3).
 
 KONEC PROJECT HISTORY
 --------------------------------------------------
+
+
+31. 12. 2026 · Android 1.3.0
+Android 1.3.0, kód 6. Vestavěný katalog, lokální hudba s volitelnou synchronizací, mix na zařízení a sdílení hotové MP3. Nová větev API podporuje 7 dnů do prvního přehrání a následných 24 hodin.

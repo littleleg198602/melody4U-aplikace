@@ -24,7 +24,7 @@ import {
 } from "@/services/personal";
 import type { LibraryTrack } from "@/types/api";
 import { usePlayer } from "@/services/usePlayer";
-import { toAbsoluteApiUrl } from "@/services/config";
+import { localTrack, musicError } from "@/services/offline";
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -150,7 +150,9 @@ export default function SettingsScreen() {
             <Text style={s.sub}>Zatím nemáš žádné vytvořené přání.</Text>
           )}
           {history.map((h) => {
-            const expired = Date.now() - h.created >= 86400000;
+            const modern = h.link.includes("/g/");
+            const expired =
+              Date.now() - h.created >= (modern ? 8 : 1) * 86400000;
             return (
               <View key={h.link} style={s.row}>
                 <View style={{ flex: 1, gap: 4 }}>
@@ -158,7 +160,9 @@ export default function SettingsScreen() {
                   <Text style={s.sub}>
                     {expired
                       ? "Platnost vypršela"
-                      : "Odkaz · 24 hodin od vytvoření"}
+                      : modern
+                        ? "24 h od prvního poslechu · spustit do 7 dnů"
+                        : "Odkaz · 24 hodin od vytvoření"}
                   </Text>
                   <Pressable
                     accessibilityRole="button"
@@ -214,12 +218,11 @@ export default function SettingsScreen() {
               <Pressable
                 accessibilityRole="button"
                 onPress={() =>
-                  audio.toggle(
-                    t.key,
-                    toAbsoluteApiUrl(
-                      t.previewUrl || "/api/media/" + encodeURIComponent(t.key),
-                    ),
-                  )
+                  localTrack(t)
+                    .then((uri) => audio.toggle(t.key, uri))
+                    .catch((e) =>
+                      setError(musicError(e) || "Nelze přehrát skladbu."),
+                    )
                 }
               >
                 <Text style={s.arrow}>

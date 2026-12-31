@@ -36,6 +36,7 @@ for (const abi of ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]) {
     "expo-av",
     "reactnative",
     "hermes",
+    "mp3lame", "m4uaudio",
     "fbjni",
     "jsi",
     "c++_shared",

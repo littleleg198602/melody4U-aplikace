@@ -1,0 +1,6 @@
+Melody4U Android uses the LAME 3.100 MP3 encoder (https://lame.sourceforge.io/).
+Copyright the LAME project contributors. This library is dynamically linked and
+distributed under the GNU LGPL. See COPYING and LICENSE. The complete unmodified
+source archive is included as lame.tgz. Rebuild and replace libmp3lame.so using
+the scripts in mobile/plugins/calendar/audio. Modification and reverse engineering
+for debugging modifications to this library are permitted.

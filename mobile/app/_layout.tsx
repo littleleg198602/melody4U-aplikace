@@ -1,8 +1,18 @@
+import { useEffect } from "react";
+import { AppState } from "react-native";
+import { syncMusic } from "@/services/offline";
 import { Stack } from "expo-router";
 
 export const unstable_settings = { initialRouteName: "index" };
 
 export default function RootLayout() {
+  useEffect(() => {
+    void syncMusic();
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active") void syncMusic();
+    });
+    return () => sub.remove();
+  }, []);
   return (
     <Stack
       screenOptions={{

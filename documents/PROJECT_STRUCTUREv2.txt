@@ -407,3 +407,6 @@ Pravidla:
 - žádná z těchto stránek nesmí volat API
 - žádná z těchto stránek nesmí měnit stav aplikace
 - slouží výhradně k právnímu a důvěrovému krytí projektu
+
+31. 12. 2026 · Android 1.3.0
+mobile/src/services/seed.json a offline.ts spravují katalog a úložiště. mobile/plugins/calendar obsahuje PhoneMix.java, AudioEngine.java a audio/. Nová větev melody4u-api přidává mobileGreetings.js a samostatnou tabulku mobile_greetings.

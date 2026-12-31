@@ -203,3 +203,7 @@ CreatePage slouží k vytvoření a odeslání přání.
 SharePage slouží výhradně k přehrávání příjemcem.
 
 Jakékoli přehrávání v Create flow je považováno za chybu UX.
+
+
+31. 12. 2026 · Android 1.3.0
+Testovací větev 1.3.0. Ověřit synchronizaci na fyzickém telefonu a nové API s privátním B2 před produkčním nasazením.
